@@ -133,9 +133,9 @@ struct LoggedExercise: Identifiable, Codable, Hashable {
     // Optional because LoggedExercise uses synthesized Codable — a non-optional would fail
     // to decode every workout saved before this existed.
     var noteIsCarriedForward: Bool?
-    // CLAUDE  Date 10/19/2026
-    // What this lift last did (best set of its latest finished session), so new sets start near
-    // the right weight and follow rep changes. Never set alongside `adaptive`, which wins (see
+    // CLAUDE  Date 11/05/2026
+    // The weight this lift last finished with (its latest finished session's last completed set),
+    // copied into new sets as-is. Never set alongside `adaptive`, which wins (see
     // SavedWeight.swift). Optional: synthesized Codable decodes older workouts as nil.
     var savedWeight: SavedWeight?
 

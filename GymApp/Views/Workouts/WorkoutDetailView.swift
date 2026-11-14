@@ -818,8 +818,7 @@ private struct WorkoutEditor: View {
     private func applySetEdit(_ edited: ExerciseSet, exerciseIndex: Int) {
         var sets = workout.exercises[exerciseIndex].sets
         writeSetEdit(edited, into: &sets, isUnilateral: isUnilateral(workout.exercises[exerciseIndex]),
-                     fills: &session.unilateralFills,
-                     estimator: workout.exercises[exerciseIndex].weightEstimator)
+                     fills: &session.unilateralFills)
         workout.exercises[exerciseIndex].sets = sets
     }
 
@@ -943,11 +942,6 @@ private struct ExerciseLogSection: View {
         // refuses to make a new one, since a bout has no working weight to progress.
         if let adaptive = logged.adaptive, !isCardio {
             AdaptiveHintRow(suggestion: adaptive, accent: accent)
-        }
-        // CLAUDE  Date 10/19/2026
-        // Says where the starting weight came from, since it follows the reps until you type one.
-        if let saved = logged.weightEstimator, !isCardio {
-            SavedWeightHintRow(saved: saved, isBodyweight: isBodyweight, accent: accent)
         }
 
         // Claude  Date 09/01/2026
@@ -1108,7 +1102,7 @@ private struct ExerciseLogSection: View {
                     PlateCalculatorView(exercise: exercise, mode: mode,
                                         // No open set: what Add Set would carry forward.
                                         startingWeight: target?.group.sets.first?.weight
-                                            ?? logged.sets.last?.weight ?? logged.seedWeight(forReps: nextSetReps),
+                                            ?? logged.sets.last?.weight ?? logged.seedWeight,
                                         targetSetNumber: target?.number,
                                         nextSetNumber: rowGroups.count + 1,
                                         onApply: applyCalculatedWeight)
@@ -1242,8 +1236,7 @@ private struct ExerciseLogSection: View {
             set: { edited in
                 var sets = logged.sets
                 writeSetEdit(edited, into: &sets, isUnilateral: isUnilateral,
-                             fills: &session.unilateralFills,
-                             estimator: logged.weightEstimator)
+                             fills: &session.unilateralFills)
                 logged.sets = sets
             })
     }
@@ -1308,8 +1301,8 @@ private struct ExerciseLogSection: View {
         // Claude  Date 07/01/2026 last changed: 10/19/2026 by: CLAUDE
         // Seed the first set's weight from the adaptive suggestion (when present);
         // subsequent sets carry the previous set's weight forward as before.
-        // (10/19) No adaptive suggestion: the saved weight, estimated for this set's reps.
-        let defaultWeight = last?.weight ?? logged.seedWeight(forReps: defaultReps)
+        // (11/05) No adaptive suggestion: the lift's last completed weight, copied as-is.
+        let defaultWeight = last?.weight ?? logged.seedWeight
         if isUnilateral {
             logged.sets.append(ExerciseSet(reps: defaultReps, weight: defaultWeight, side: .left))
             logged.sets.append(ExerciseSet(reps: defaultReps, weight: defaultWeight, side: .right))
@@ -1538,20 +1531,7 @@ private struct SetGroup: Identifiable {
 // Writes an edited set. Unilateral first-entry fill: the FIRST time a pair's reps or weight is
 // entered (either side), the other side copies it; after that each side is independent. Skipped
 // once either side is checked off, or if the sides already differ. Side effect: updates `fills`.
-// CLAUDE  Date 10/19/2026
-// With an `estimator`, a rep change re-estimates the weight of any open set whose weight is still
-// the untouched estimate (the edited set, and its pair partner when the fill moved its reps).
-// A weight the user typed is never overwritten, and a weight edit never re-estimates.
 private func writeSetEdit(_ edited: ExerciseSet, into sets: inout [ExerciseSet],
-                          isUnilateral: Bool, fills: inout UnilateralFillState,
-                          estimator: SavedWeight? = nil) {
-    let before = sets
-    writeFilling(edited, into: &sets, isUnilateral: isUnilateral, fills: &fills)
-    estimator?.reestimate(&sets, after: before)
-}
-
-// The pair-fill write itself, split out so writeSetEdit can look at the sets before and after.
-private func writeFilling(_ edited: ExerciseSet, into sets: inout [ExerciseSet],
                           isUnilateral: Bool, fills: inout UnilateralFillState) {
     guard let index = sets.firstIndex(where: { $0.id == edited.id }) else { return }
     let old = sets[index]
@@ -1616,26 +1596,6 @@ private struct AdaptiveHintRow: View {
         case .increased: return .green
         case .deloaded:  return .orange
         case .held:      return accent
-        }
-    }
-}
-
-// CLAUDE  Date 10/19/2026
-// One quiet line naming the set a lift's starting weight was estimated from. Informational
-// only, like AdaptiveHintRow; the weights in the set rows stay fully editable.
-private struct SavedWeightHintRow: View {
-    let saved: SavedWeight
-    let isBodyweight: Bool
-    let accent: Color
-
-    var body: some View {
-        Label {
-            Text("Based on \(isBodyweight ? "+" : "")\(SetFormat.weight(saved.weight)) lb × \(saved.reps) last time")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        } icon: {
-            Image(systemName: "clock.arrow.circlepath")
-                .foregroundStyle(accent)
         }
     }
 }
