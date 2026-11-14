@@ -128,6 +128,24 @@ enum BodyCheckInEngine {
         return DayKey.offset(from, byDays: required)
     }
 
+    // CLAUDE  Date 11/14/2026
+    // Whole days until isDue turns true, 0 when it already is. It asks isDue itself, day by day,
+    // so the countdown cannot disagree with the real gate (the chosen weekday, or two days
+    // overdue). nextDueDayKey alone can read up to two days early. Pure; changes nothing.
+    static func daysUntilDue(plan: BodyPlan, today: String = DayKey.key(),
+                             calendar: Calendar = .current) -> Int? {
+        guard let nextDue = nextDueDayKey(plan: plan, today: today),
+              let untilInterval = DayKey.days(from: today, to: nextDue, calendar: calendar) else {
+            return nil
+        }
+        let start = max(0, untilInterval)
+        for wait in start...(start + 2) {
+            guard let day = DayKey.offset(today, byDays: wait, calendar: calendar) else { return nil }
+            if isDue(plan: plan, today: day, calendar: calendar) { return wait }
+        }
+        return nil
+    }
+
     // MARK: - Evaluation
 
     static func evaluate(_ input: BodyCheckInInput, calendar: Calendar = .current) -> BodyCheckInStatus {

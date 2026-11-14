@@ -9,6 +9,10 @@ import SwiftUI
 // matter when the answer is "not your food log" — so they show there, and only then.
 // Read-mostly — the only writes are logging a weigh-in and the explicit plan actions at the
 // bottom.
+//
+// CLAUDE  Date 11/14/2026
+// Debloated: the check-ins and the weigh-in list left this page. Both sit one tap away as tabs
+// under Weight trend (CheckInHistoryView and RecentWeighInsView).
 struct BodyPlanView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var theme: ThemeManager
@@ -35,11 +39,10 @@ struct BodyPlanView: View {
             if bodyStore.state == .unreadable {
                 unreadableSection
             } else {
-                chartSection
+                weightTrendSection
                 dailyTargetsSection
                 if let plan { planSections(plan) }
                 else { noPlanSection }
-                weighInsSection
                 aboutSection
             }
         }
@@ -53,34 +56,78 @@ struct BodyPlanView: View {
         .onAppear { bodyStore.retryIfUnavailable() }
     }
 
-    // MARK: - Chart
+    // MARK: - Weight trend
 
-    private var chartSection: some View {
+    // CLAUDE  Date 11/14/2026
+    // The top section: the chart, the one action that fits (check in while a plan runs, log
+    // weight without one), then the Check in and Recent tabs. Those two used to be their own
+    // sections further down. The old footer explaining the line and dots is gone on purpose.
+    private var weightTrendSection: some View {
         Section {
             WeightTrendChart(weighIns: bodyStore.data.weighIns,
                              goalWeightLb: plan?.targetWeightLb,
                              units: units, accent: accent)
                 .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
-            Button {
-                logDate = Date()
-                isLoggingWeight = true
-            } label: {
-                Label("Log weight", systemImage: "scalemass")
-                    .font(.subheadline.weight(.semibold))
+
+            if let plan {
+                checkInButton(plan)
+                NavigationLink {
+                    CheckInHistoryView()
+                } label: {
+                    Label("Check in", systemImage: "calendar")
+                }
+            } else {
+                Button {
+                    logDate = Date()
+                    isLoggingWeight = true
+                } label: {
+                    Label("Log weight", systemImage: "scalemass")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .tint(accent)
             }
-            .tint(accent)
+
+            NavigationLink {
+                RecentWeighInsView()
+            } label: {
+                Label("Recent", systemImage: "clock")
+            }
         } header: {
             HStack {
-                Text("Trend")
+                Text("Weight trend")
                 Spacer()
                 if let trend = bodyStore.trendWeightLb {
                     Text("\(units.weightText(fromPounds: trend)) \(units.weightAbbreviation)")
                         .monospacedDigit()
                 }
             }
-        } footer: {
-            Text("The line is your 7-day average — the number the plan reads. The dots are individual mornings.")
         }
+    }
+
+    // CLAUDE  Date 11/14/2026
+    // Stands in for Log weight while a plan is running. Before the timer runs out it says "early"
+    // and counts down to the real due day (BodyCheckInEngine.daysUntilDue). It opens the normal
+    // check-in sheet, and that sheet's own gate still holds the targets until the check-in is due.
+    private func checkInButton(_ plan: BodyPlan) -> some View {
+        let isDue = bodyStore.isCheckInDue
+        let wait = isDue ? 0 : (BodyCheckInEngine.daysUntilDue(plan: plan) ?? 0)
+        return Button {
+            bodyStore.requestedFlow = .checkIn
+        } label: {
+            HStack {
+                Label(isDue ? "Check in now" : "Check in early",
+                      systemImage: isDue ? "checkmark.circle" : "timer")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                if wait > 0 {
+                    Text(wait == 1 ? "Ready tomorrow" : "Ready in \(wait) days")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .supportingTextFont()
+                }
+            }
+        }
+        .tint(accent)
     }
 
     // MARK: - Plan
@@ -88,7 +135,6 @@ struct BodyPlanView: View {
     @ViewBuilder
     private func planSections(_ plan: BodyPlan) -> some View {
         planSummarySection(plan)
-        checkInSection(plan)
         actionsSection(plan)
     }
 
@@ -115,8 +161,10 @@ struct BodyPlanView: View {
         } header: {
             Text("Daily targets")
         } footer: {
-            Text(plan == nil ? "What the Journal fills toward."
-                             : "Set by your plan. Edit any of them — the next check-in works from what's here.")
+            // CLAUDE  Date 11/14/2026
+            // Cut to one line while a plan runs. Without a plan nothing sets these, so that
+            // line keeps its original wording instead of claiming a plan that is not there.
+            Text(plan == nil ? "What the Journal fills toward." : "Set by your plan.")
         }
     }
 
@@ -200,58 +248,6 @@ struct BodyPlanView: View {
         }
     }
 
-    // MARK: - Check-in
-
-    @ViewBuilder
-    private func checkInSection(_ plan: BodyPlan) -> some View {
-        Section {
-            if bodyStore.isCheckInDue {
-                Button {
-                    bodyStore.requestedFlow = .checkIn
-                } label: {
-                    Label("Run this week's check-in", systemImage: "checkmark.circle")
-                        .font(.subheadline.weight(.semibold))
-                }
-                .tint(accent)
-            } else if let next = BodyCheckInEngine.nextDueDayKey(plan: plan),
-                      let date = DayKey.date(from: next) {
-                LabeledContent("Next check-in",
-                               value: date.formatted(.dateTime.weekday(.wide).month().day()))
-            }
-
-            ForEach(bodyStore.data.checkIns.suffix(6).reversed(), id: \.id) { record in
-                checkInRow(record)
-            }
-        } header: {
-            Text("Check-ins")
-        } footer: {
-            if plan.lastCheckInDayKey == nil {
-                Text("The first check-in waits two weeks. A new phase's first days are water weight, and adjusting on that would send the plan the wrong way.")
-            }
-        }
-    }
-
-    private func checkInRow(_ record: BodyCheckInRecord) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(DayKey.date(from: record.dayKey)?.formatted(.dateTime.month().day()) ?? record.dayKey)
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                Text(record.accepted
-                     ? "\(Int(record.previousCalories)) → \(Int(record.proposedCalories)) kcal"
-                     : "Kept \(Int(record.previousCalories)) kcal")
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            Text(String(format: "%@%.2f%% a week", record.ratePctPerWeek > 0 ? "+" : "",
-                        record.ratePctPerWeek))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .supportingTextFont()
-        }
-        .padding(.vertical, 2)
-    }
-
     // MARK: - Actions
 
     private func actionsSection(_ plan: BodyPlan) -> some View {
@@ -280,8 +276,6 @@ struct BodyPlanView: View {
             }
         } header: {
             Text("Plan")
-        } footer: {
-            Text("Ending a plan leaves your calorie and macro goals exactly where they are — they're yours now.")
         }
         .confirmationDialog("End this plan?", isPresented: $showEndPlanConfirm, titleVisibility: .visible) {
             Button("End plan", role: .destructive) { bodyStore.endPlan() }
@@ -319,48 +313,6 @@ struct BodyPlanView: View {
         } footer: {
             Text("You can log your weight without a plan. A plan adds calorie and macro targets, and a weekly check-in that adjusts them.")
         }
-    }
-
-    // MARK: - Weigh-ins
-
-    private var weighInsSection: some View {
-        Section {
-            ForEach(recentWeighIns) { weighIn in
-                HStack {
-                    Text(DayKey.date(from: weighIn.dayKey)?
-                        .formatted(.dateTime.weekday(.abbreviated).month().day()) ?? weighIn.dayKey)
-                        .font(.subheadline)
-                    Spacer()
-                    if let fat = weighIn.bodyFatPct {
-                        Text(String(format: "%.1f%%", fat))
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    Text("\(units.weightText(fromPounds: weighIn.weightLb)) \(units.weightAbbreviation)")
-                        .font(.subheadline.monospacedDigit())
-                }
-            }
-            .onDelete(perform: deleteWeighIns)
-
-            Button {
-                logDate = Date()
-                isLoggingWeight = true
-            } label: {
-                Label("Add a weigh-in", systemImage: "plus")
-                    .font(.subheadline)
-            }
-            .tint(accent)
-        } header: {
-            Text("Recent weigh-ins")
-        }
-    }
-
-    private var recentWeighIns: [WeighIn] {
-        bodyStore.data.weighIns.sorted { $0.dayKey > $1.dayKey }.prefix(14).map { $0 }
-    }
-
-    private func deleteWeighIns(at offsets: IndexSet) {
-        for index in offsets { bodyStore.deleteWeighIn(recentWeighIns[index].id) }
     }
 
     // MARK: - About
