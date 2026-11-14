@@ -1,9 +1,9 @@
 import SwiftUI
 
-// CLAUDE  Date 09/24/2026
-// The picture inside the card's avatar disc: the rank's chess piece or an AGIL icon on a
-// faint backing disc. Shared by the card itself and the Avatar sheet's choices, so the
-// options look exactly like the result. `.none` draws only the empty disc.
+// CLAUDE  Date 11/14/2026
+// The picture inside the card's avatar disc: the rank's chess piece on a faint backing
+// disc. Shared by the card itself and the Avatar sheet's choices, so the options look
+// exactly like the result. `.none` draws only the empty disc.
 struct CardAvatarCore: View {
     let avatar: CardAvatar
     let rank: StrategistRank?
@@ -17,38 +17,12 @@ struct CardAvatarCore: View {
             switch avatar {
             case .rank:
                 if let rank { StrategistGlyph(rank: rank, size: diameter * 0.62) }
-            case .icon(let icon):
-                ProfileIconGlyph(icon: icon, rank: rank, size: diameter * 0.7)
             case .none:
                 EmptyView()
             }
         }
         .frame(width: diameter, height: diameter)
         .clipShape(Circle())
-    }
-}
-
-// CLAUDE  Date 09/24/2026
-// One AGIL icon, template-tinted with the rank's tier gradient — the same treatment as
-// StrategistGlyph, so a Ram at Warrior is gold like the knight it replaced. With no rank
-// (a friend's card with rank hidden) it falls back to the card's text colour.
-struct ProfileIconGlyph: View {
-    let icon: ProfileIcon
-    var rank: StrategistRank? = nil
-    var size: CGFloat = 60
-
-    @Environment(\.cardInk) private var cardInk
-
-    var body: some View {
-        Image(icon.assetName)
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .foregroundStyle(rank.map { AnyShapeStyle($0.tier.fillGradient) }
-                             ?? AnyShapeStyle((cardInk ?? .white).color))
-            .shadow(color: rank == nil ? .clear : .black.opacity(0.18),
-                    radius: size * 0.03, y: 0.5)
     }
 }
 

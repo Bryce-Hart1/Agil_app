@@ -365,10 +365,10 @@ private struct CardHeaderSheet: View {
     }
 }
 
-// CLAUDE  Date 09/24/2026 last changed: 09/26/2026 by: CLAUDE
-// The card's picture and how rank progress is drawn with it. Picture cells are the real
-// CardAvatarCore on a dark disc, tinted by your current rank, so "Ram" shows the Ram you'd
-// get. The ring needs a picture to frame, so it's not offered while Name only is chosen.
+// CLAUDE  Date 11/14/2026
+// The card's picture (your rank piece or Name only) and how rank progress is drawn with
+// it. The rank cell is the real CardAvatarCore on a dark disc, tinted by your current
+// rank. The ring needs a picture to frame, so it's not offered while Name only is chosen.
 // (09/26) A full pushed page with the live card on top, like the style page.
 private struct CardAvatarPage<Preview: View>: View {
     @Binding var layout: CardLayout
@@ -448,9 +448,8 @@ private struct CardAvatarPage<Preview: View>: View {
 
     private func title(for option: CardAvatar) -> String {
         switch option {
-        case .rank:           return rank.title
-        case .icon(let icon): return icon.title
-        case .none:           return "Name only"
+        case .rank: return rank.title
+        case .none: return "Name only"
         }
     }
 

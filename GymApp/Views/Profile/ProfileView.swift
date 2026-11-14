@@ -461,8 +461,10 @@ struct ProfileShowcaseCard: View {
     // initials — and on your own card a two-sided coin that turned over to show the
     // character. All of that is gone; what's left is what the coin's HEADS side always was.
     //
-    // (09/24) Choosable again via CardLayout: rank piece, an AGIL icon, or none, framed by
-    // the ring or shown bare (with the bar under it, or nothing). The ring stays earned.
+    // (09/24) Choosable again via CardLayout: rank piece or none, framed by the ring or
+    // shown bare (with the bar under it, or nothing). The ring stays earned.
+    // CLAUDE  Date 11/14/2026: the AGIL icon pictures were removed, so a rank-hidden
+    // friend's card always shows initials here.
     private let ringSize: CGFloat = 120
     private let bareDiameter: CGFloat = 92
 
@@ -477,8 +479,6 @@ struct ProfileShowcaseCard: View {
             } else {
                 CardAvatarCore(avatar: layout.avatar, rank: rank, diameter: bareDiameter)
             }
-        } else if case .icon = layout.avatar {
-            CardAvatarCore(avatar: layout.avatar, rank: nil, diameter: bareDiameter)
         } else {
             RankRingInitials(name: name, size: 92)
         }

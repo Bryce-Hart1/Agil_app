@@ -73,33 +73,17 @@ enum CardHeaderMode: String, CaseIterable, Identifiable, Hashable {
     var showsName: Bool { self != .logoOnly }
 }
 
-// CLAUDE  Date 09/24/2026
-// What fills the avatar disc: the earned rank piece, one of the AGIL icons, or nothing
-// (the card leads with the name). Coded as one string — "rank", "none", or an icon id.
-enum CardAvatar: Hashable, Identifiable {
+// CLAUDE  Date 11/14/2026
+// What fills the avatar disc: the earned rank piece or nothing (Name only). Coded as
+// "rank" or "none". Any other stored or synced id (the removed ram, rhino, raptor and
+// north_star pictures) fails init(id:), so CardLayout decoding falls back to .rank.
+enum CardAvatar: String, CaseIterable, Hashable, Identifiable {
     case rank
-    case icon(ProfileIcon)
     case none
 
-    static let allCases: [CardAvatar] = [.rank] + ProfileIcon.allCases.map { .icon($0) } + [.none]
+    init?(id: String) { self.init(rawValue: id) }
 
-    init?(id: String) {
-        switch id {
-        case "rank": self = .rank
-        case "none": self = .none
-        default:
-            guard let icon = ProfileIcon(rawValue: id) else { return nil }
-            self = .icon(icon)
-        }
-    }
-
-    var id: String {
-        switch self {
-        case .rank:           return "rank"
-        case .none:           return "none"
-        case .icon(let icon): return icon.rawValue
-        }
-    }
+    var id: String { rawValue }
 }
 
 // How rank progress is drawn around/under the avatar.
