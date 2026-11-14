@@ -126,9 +126,10 @@ struct DemoContainerView<Script: DemoScript, Shell: View>: View {
 
     // MARK: - Guide panel
 
-    // CLAUDE  Date 09/26/2026
+    // CLAUDE  Date 09/26/2026 last changed: 11/14/2026 by: CLAUDE
     // The step text over the arrows and progress dots. The text keeps a 3-line floor so the
-    // frame above doesn't jump as steps change length. The last step's forward is Done.
+    // frame above doesn't jump as steps change length. The last step's forward is a checkmark
+    // that closes the demo (an icon, since a text "Done" got clipped next to the dots).
     private var guidePanel: some View {
         VStack(spacing: 14) {
             Text(runner.step.text)
@@ -148,17 +149,9 @@ struct DemoContainerView<Script: DemoScript, Shell: View>: View {
                 progressDots
                 Spacer(minLength: 0)
                 if runner.isLast {
-                    Button {
+                    arrowButton("checkmark", label: "Done", disabled: false) {
                         dismiss()
-                    } label: {
-                        Text("Done")
-                            .fontWeight(.semibold)
-                            .padding(.horizontal, 18)
-                            .frame(height: 44)
-                            .background(theme.current.accent.opacity(0.18), in: Capsule())
-                            .overlay(Capsule().stroke(theme.current.accent.opacity(0.5), lineWidth: 1))
                     }
-                    .buttonStyle(.plain)
                 } else {
                     arrowButton("chevron.right", label: "Next step", disabled: false) {
                         hideKeyboard()
