@@ -2472,11 +2472,12 @@ final class AppStore: ObservableObject {
     // The logical set count of a logged exercise, for capturing into a preset item's
     // targetSets. Unilateral exercises store Left/Right as two ExerciseSets per logical
     // set, so halve them. No sets logged → nil (don't pin a count).
+    // CLAUDE  Date 12/17/2026: the pairing rule itself now lives on LoggedExercise so the
+    // muscle-zone scoring can share it; this wrapper only adds the nil-when-empty rule.
     private func logicalSetCount(of logged: LoggedExercise) -> Int? {
-        let count = logged.sets.count
-        guard count > 0 else { return nil }
+        guard !logged.sets.isEmpty else { return nil }
         let unilateral = exercise(for: logged.exerciseId)?.isUnilateral ?? false
-        return unilateral ? count / 2 : count
+        return logged.logicalSetCount(isUnilateral: unilateral)
     }
 
     /// Builds a preset from a workout: each logged exercise becomes a preset item

@@ -175,6 +175,11 @@ struct Exercise: Identifiable, Codable, Hashable {
     // machine's starting resistance is the same every session and totals stay comparable.
     var loadStyle: LoadStyle?
     var plateSetup: PlateSetup?
+    // CLAUDE  Date 12/17/2026
+    // The user's own muscle-zone mapping for this lift, which beats every built-in source (see
+    // resolvedTargets). nil = use Agil's mapping. An empty array is a deliberate "no muscles".
+    // Display-only: it feeds the split analysis and never touches logging or achievements.
+    var customTargets: [ZoneTarget]?
 
     /// The one read site for "log this as cardio, not as reps x weight".
     var isCardio: Bool { cardioMachine != nil }
@@ -185,7 +190,8 @@ struct Exercise: Identifiable, Codable, Hashable {
          isBodyweight: Bool = false, note: String? = nil,
          brand: String = "", equipmentType: EquipmentType? = nil,
          cardioMachine: CardioMachine? = nil,
-         loadStyle: LoadStyle? = nil, plateSetup: PlateSetup? = nil) {
+         loadStyle: LoadStyle? = nil, plateSetup: PlateSetup? = nil,
+         customTargets: [ZoneTarget]? = nil) {
         self.id = id
         self.name = name
         self.region = region
@@ -201,6 +207,7 @@ struct Exercise: Identifiable, Codable, Hashable {
         self.cardioMachine = cardioMachine
         self.loadStyle = loadStyle
         self.plateSetup = plateSetup
+        self.customTargets = customTargets
     }
 
     // CLAUDE  Date 10/14/2026
@@ -292,11 +299,12 @@ struct Exercise: Identifiable, Codable, Hashable {
     // (08/18) Added brand + equipmentType — absent on older exercises, so "" / nil.
     // (09/07) Added cardioMachine — absent on older exercises, so nil = a strength lift.
     // (10/14) Added loadStyle + plateSetup — absent on older exercises, so nil (CLAUDE).
+    // (12/17) Added customTargets, absent on older exercises, so nil = Agil's mapping (CLAUDE).
     // NOTE: encode(to:) is synthesized off CodingKeys, so a field left out of the enum
     // below is silently dropped on every save. Add new fields to BOTH lists.
     enum CodingKeys: String, CodingKey {
         case id, name, region, category, isUnilateral, liftType, primaryMover, quality, isBodyweight,
-             note, brand, equipmentType, cardioMachine, loadStyle, plateSetup
+             note, brand, equipmentType, cardioMachine, loadStyle, plateSetup, customTargets
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -319,6 +327,8 @@ struct Exercise: Identifiable, Codable, Hashable {
         // fills the seed lifts' tags, and plateSetup stays nil until the calculator saves one.
         loadStyle = try c.decodeIfPresent(LoadStyle.self, forKey: .loadStyle)
         plateSetup = try c.decodeIfPresent(PlateSetup.self, forKey: .plateSetup)
+        // CLAUDE  Date 12/17/2026: absent before the muscle-zone analysis, so nil.
+        customTargets = try c.decodeIfPresent([ZoneTarget].self, forKey: .customTargets)
     }
 }
 
@@ -493,4 +503,100 @@ extension Exercise {
             }
             .joined(separator: " ")
     }
+}
+
+// MARK: - Muscle zones
+
+extension Exercise {
+    // CLAUDE  Date 12/17/2026
+    // The zones this lift works and how much, first match wins:
+    //   1. customTargets (the user's own mapping; non-nil wins even when empty)
+    //   2. the compiled-in seed-lift catalog, keyed by lowercased name (added by T2, goes here)
+    //   3. derived from primaryMover, 4. derived from category, 5. empty = "Not mapped"
+    // Display-only: the split analysis reads it at view time, so editing a mapping repaints
+    // past weeks too.
+    var resolvedTargets: [ZoneTarget] {
+        if let custom = customTargets { return custom }
+        return Exercise.derivedTargets(primaryMover: primaryMover, category: category)
+    }
+
+    // CLAUDE  Date 12/17/2026
+    // Steps 3 and 4 of the resolution order, without the user's or the catalog's mapping. The
+    // exercise editor uses it to pre-fill "Muscles worked" for a new lift. A recognized mover
+    // wins over the category; neither matching gives an empty list.
+    static func derivedTargets(primaryMover: String, category: String) -> [ZoneTarget] {
+        let mover = primaryMover.trimmingCharacters(in: .whitespaces).lowercased()
+        if let targets = moverTargetsByName[mover] { return targets }
+        let group = category.trimmingCharacters(in: .whitespaces).lowercased()
+        return categoryTargetsByName[group] ?? []
+    }
+
+    // CLAUDE  Date 12/17/2026
+    // One row per `commonPrimaryMovers` entry. Each mover maps to the zone it names; a mover
+    // that spans several zones (generic Pectorals, Triceps) gets a primary plus a secondary
+    // sibling, following the seed-lift draft in section 4.3. Typos snap to these spellings in
+    // the editor, so a custom mover that matches none of them falls through to the category.
+    static let moverTargets: [String: [ZoneTarget]] = [
+        "Quadriceps":                    [.primary(.quadsVasti), .tertiary(.quadsRectusFemoris)],
+        "Hamstrings":                    [.primary(.hamstrings)],
+        "Gluteus Maximus":               [.primary(.gluteMax)],
+        "Adductors":                     [.primary(.adductors)],
+        "Abductors":                     [.primary(.gluteMed), .secondary(.gluteMax)],
+        "Gastrocnemius":                 [.primary(.gastrocnemius), .secondary(.soleus)],
+        "Soleus":                        [.primary(.soleus), .tertiary(.gastrocnemius)],
+        "Pectorals":                     [.primary(.chestLower), .secondary(.chestUpper)],
+        "Pectorals (Upper)":             [.primary(.chestUpper)],
+        "Pectorals (Lower)":             [.primary(.chestLower)],
+        "Latissimus Dorsi":              [.primary(.lats)],
+        "Mid-Back":                      [.primary(.midTraps), .secondary(.lats)],
+        "Rhomboids / Mid Traps":         [.primary(.midTraps)],
+        "Upper Trapezius":               [.primary(.upperTraps)],
+        "Spinal Erectors":               [.primary(.spinalErectors)],
+        "Lateral Deltoid":               [.primary(.sideDelt)],
+        "Anterior / Lateral Deltoid":    [.primary(.frontDelt), .secondary(.sideDelt)],
+        "Posterior Deltoid":             [.primary(.rearDelt)],
+        "Biceps Brachii":                [.primary(.biceps)],
+        "Brachialis / Brachioradialis":  [.primary(.biceps), .secondary(.forearmExtensors)],
+        "Triceps":                       [.primary(.tricepsShort), .secondary(.tricepsLong)],
+        "Triceps (Long Head)":           [.primary(.tricepsLong)],
+        "Triceps (Lateral Head)":        [.primary(.tricepsShort)],
+        "Wrist Flexors":                 [.primary(.forearmFlexors)],
+        "Wrist Extensors":               [.primary(.forearmExtensors)],
+        "Grip / Forearms":               [.primary(.forearmFlexors), .secondary(.forearmExtensors)],
+        "Rectus Abdominis":              [.primary(.abs)],
+        "Rectus Abdominis (Lower)":      [.primary(.abs)],
+        "Obliques":                      [.primary(.obliques)],
+        "Transverse Abdominis":          [.primary(.abs)],
+        "Serratus Anterior":             [.primary(.serratus)],
+    ]
+
+    // CLAUDE  Date 12/17/2026
+    // Step 4: the muscle sub-group (`category`) for lifts with no recognized mover. These are
+    // the sub-groups the seed library and editor already use; free-typed groups match nothing.
+    static let categoryTargets: [String: [ZoneTarget]] = [
+        "Quads":      [.primary(.quadsVasti)],
+        "Hamstrings": [.primary(.hamstrings)],
+        "Glutes":     [.primary(.gluteMax)],
+        "Adductors":  [.primary(.adductors)],
+        "Abductors":  [.primary(.gluteMed)],
+        "Calves":     [.primary(.gastrocnemius), .secondary(.soleus)],
+        "Chest":      [.primary(.chestLower), .secondary(.chestUpper)],
+        "Lats":       [.primary(.lats)],
+        "Mid-Back":   [.primary(.midTraps), .secondary(.lats)],
+        "Traps":      [.primary(.upperTraps)],
+        "Lower Back": [.primary(.spinalErectors)],
+        "Side Delts": [.primary(.sideDelt)],
+        "Rear Delts": [.primary(.rearDelt)],
+        "Biceps":     [.primary(.biceps)],
+        "Triceps":    [.primary(.tricepsShort), .secondary(.tricepsLong)],
+        "Forearms":   [.primary(.forearmFlexors), .secondary(.forearmExtensors)],
+        "Core":       [.primary(.abs)],
+        "Serratus":   [.primary(.serratus)],
+    ]
+
+    // Lowercased copies of the two tables, so a lookup ignores case like normalizedPrimaryMover.
+    private static let moverTargetsByName: [String: [ZoneTarget]] =
+        Dictionary(uniqueKeysWithValues: moverTargets.map { ($0.key.lowercased(), $0.value) })
+    private static let categoryTargetsByName: [String: [ZoneTarget]] =
+        Dictionary(uniqueKeysWithValues: categoryTargets.map { ($0.key.lowercased(), $0.value) })
 }

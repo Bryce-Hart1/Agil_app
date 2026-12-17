@@ -155,6 +155,19 @@ struct LoggedExercise: Identifiable, Codable, Hashable {
     }
 }
 
+extension LoggedExercise {
+    // CLAUDE  Date 12/17/2026
+    // How many logical sets this lift holds. A unilateral lift stores each set as a Left and a
+    // Right ExerciseSet, so a pair is one logical set and the count is halved (an odd leftover
+    // rounds down). `isIncluded` narrows which stored sets count, e.g. completed ones only.
+    // Shared by AppStore (set count captured into a preset) and MuscleZoneScoring.
+    func logicalSetCount(isUnilateral: Bool,
+                         where isIncluded: (ExerciseSet) -> Bool = { _ in true }) -> Int {
+        let count = sets.filter(isIncluded).count
+        return isUnilateral ? count / 2 : count
+    }
+}
+
 /// A single training session.
 struct Workout: Identifiable, Codable, Hashable {
     let id: UUID
