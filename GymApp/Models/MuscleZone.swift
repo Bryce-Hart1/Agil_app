@@ -80,7 +80,7 @@ enum MuscleZone: String, Codable, CaseIterable, Hashable {
         case .upperTraps:         return ["traps-upper"]
         case .midTraps:           return ["traps-mid", "traps-lower"]
         case .spinalErectors:     return ["lower-back-erectors", "lower-back-ql"]
-        case .biceps:             return ["biceps"]
+        case .biceps:             return ["biceps", "brachialis"]
         case .tricepsLong:        return ["triceps-long"]
         case .tricepsShort:       return ["triceps-lateral"]
         case .forearmFlexors:     return ["forearm", "forearm-flexors"]

@@ -237,6 +237,15 @@ struct SettingsView: View {
                 } label: {
                     Label("Health & safety", systemImage: "heart.text.square")
                 }
+                // CLAUDE  Date 12/17/2026: credits for the body map art. Only listed while
+                // the art pack has an attribution, so it disappears if we ship our own art.
+                if !Acknowledgements.current.isEmpty {
+                    NavigationLink {
+                        AcknowledgementsView()
+                    } label: {
+                        Label("Acknowledgements", systemImage: "doc.text")
+                    }
+                }
                 LabeledContent("Version", value: "0.1.0")
             } header: {
                 Text("Help & About")

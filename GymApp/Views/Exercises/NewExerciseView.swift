@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Claude  Date 06/09/2026 last changed: 10/24/2026 by: CLAUDE
+// Claude  Date 06/09/2026 last changed: 12/17/2026 by: CLAUDE
 // A form sheet for creating OR editing an exercise: name, region, muscle group, primary
 // mover, and the unilateral toggle. Shared by the Exercises tab (+), the workout
 // exercise picker ("Create New" and the typed-name "Add" row / Return key), and the pencil
@@ -8,12 +8,12 @@ import SwiftUI
 // place (its liftType/quality are preserved); otherwise it creates one. Calls `onCreate`
 // with the saved exercise.
 //
-// The three muscle fields cascade, each sourced from the existing library so they can't
+// The three muscle fields cascade, each sourced from Agil's own lifts so they can't
 // drift: Region → Muscle group (a picker of that region's sub-groups) → Primary mover
-// (auto-set + hidden when a group has a single mover, a picker when it has several, and
-// free-text when the group is new/unknown).
+// (auto-set + hidden when a group has a single mover, a picker when it has several).
 // (10/24) Region starts unpicked and Other is no longer offered: Save stays disabled until a
-// real region is chosen. Free-text muscle groups live under "Custom…" in any region.
+// real region is chosen. (12/23) Typed-in groups and movers are gone: both list Agil's own.
+// (12/17) "Muscles worked" under Primary mover edits Exercise.customTargets (MusclesWorkedSection).
 struct NewExerciseView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var theme: ThemeManager
@@ -31,10 +31,6 @@ struct NewExerciseView: View {
     // Body region (primary grouping). nil = not picked yet, which blocks Save: a new lift
     // starts here, and so does editing a lift still saved under Other (it's re-homed on save).
     @State private var region: MuscleRegion?
-    // CLAUDE  Date 10/24/2026
-    // The free-text muscle group an Other lift was saved with (e.g. "Serratus"), so picking a
-    // region carries it over as a Custom… group instead of replacing it. "" when there's none.
-    private let legacyGroup: String
     @State private var category: String
     // Claude  Date 06/14/2026
     // The muscle this lift primarily drives — mirrors the curated library's primaryMover.
@@ -61,19 +57,12 @@ struct NewExerciseView: View {
     // Barbell vs dumbbell, plate-loaded vs pin-stack (see LoadStyle). Only offered for Free
     // Weight and Machine; decides whether the workout editor shows the Plates button.
     @State private var loadStyle: LoadStyle?
-    @State private var showingMoverHelp = false
 
-    // Claude  Date 07/09/2026
-    // Whether the muscle group / primary mover are a typed custom value rather than a
-    // picked library option, and a one-shot flag to reconcile these against the library on
-    // first appear (store isn't available in init).
-    @State private var categoryIsCustom = false
-    @State private var moverIsCustom = false
-    @State private var primed = false
-
-    // Picker tag standing in for the "Custom…" row; the actual typed value lives in
-    // `category` / `primaryMover` while the matching *IsCustom flag is set.
-    private let customTag = "__custom__"
+    // CLAUDE  Date 12/17/2026
+    // "Muscles worked": the rows, Customize/Reset and what Save writes all live in
+    // MuscleMappingEditor. Nothing is stored on the lift until Save.
+    @State private var mapping: MuscleMappingEditor
+    @State private var why: WhySheet.Subject?
 
     init(initialName: String = "", editing: Exercise? = nil,
          onCreate: @escaping (Exercise) -> Void = { _ in }) {
@@ -81,10 +70,7 @@ struct NewExerciseView: View {
         self.editing = editing
         self.onCreate = onCreate
         _name = State(initialValue: editing?.name ?? initialName)
-        let legacy = editing?.region == .other
-        _region = State(initialValue: legacy ? nil : editing?.region)
-        let legacyCategory = legacy ? (editing?.category ?? "") : ""
-        legacyGroup = legacyCategory == "Other" ? "" : legacyCategory
+        _region = State(initialValue: editing?.region == .other ? nil : editing?.region)
         _category = State(initialValue: editing?.category ?? "")
         _primaryMover = State(initialValue: editing?.primaryMover ?? "")
         _isUnilateral = State(initialValue: editing?.isUnilateral ?? false)
@@ -93,6 +79,7 @@ struct NewExerciseView: View {
         _brand = State(initialValue: editing?.brand ?? "")
         _cardioMachine = State(initialValue: editing?.cardioMachine)
         _loadStyle = State(initialValue: editing?.loadStyle)
+        _mapping = State(initialValue: MuscleMappingEditor(editing: editing))
     }
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
@@ -129,25 +116,60 @@ struct NewExerciseView: View {
     // this form just won't file anything new there.
     private let selectableRegions = MuscleRegion.allCases.filter { $0 != .other }
 
-    // MARK: - Cascading options (all derived from the library)
+    // MARK: - Muscles worked
 
-    // Muscle sub-groups for the current region, keeping an edited exercise's own category
-    // selectable even if it's a one-off not otherwise in the library.
+    private var showsMuscles: Bool { region != nil && region != .cardio }
+
+    // CLAUDE  Date 12/17/2026
+    // What the form says right now, for MuscleMappingEditor: the name, whether it is cardio, and
+    // the mapping derived from the muscle group and primary mover as they currently resolve.
+    private var mappingContext: MuscleMappingEditor.Context {
+        var derived: [ZoneTarget] = []
+        if let region, region != .cardio {
+            let fields = resolvedFields(in: region)
+            derived = Exercise.derivedTargets(primaryMover: fields.mover, category: fields.category)
+        }
+        return MuscleMappingEditor.Context(name: trimmedName, isCardio: region == .cardio, derived: derived)
+    }
+
+    // The sheet behind "Why this mapping?". A probe lift carries what the rows show, so the
+    // sheet explains this form's mapping, saved or not.
+    private func showWhy() {
+        let context = mappingContext
+        var group = category
+        var mover = primaryMover
+        if let region, region != .cardio {
+            let fields = resolvedFields(in: region)
+            group = fields.category
+            mover = fields.mover
+        }
+        let probe = Exercise(name: trimmedName.isEmpty ? "This lift" : trimmedName,
+                             region: region ?? .other, category: group, primaryMover: mover,
+                             customTargets: mapping.isUsersMapping(context) ? mapping.targets(context) : nil)
+        why = .lift(probe)
+    }
+
+    // MARK: - Cascading options (from Agil's own lifts)
+
+    // CLAUDE  Date 12/23/2026
+    // Agil's muscle groups for the region. An edited lift also keeps the group it was saved with,
+    // so an old typed-in one (or one from a lift filed under Other) isn't changed behind the user.
     private var categoryOptions: [String] {
         guard let region else { return [] }
-        var opts = store.categories(in: region)
-        if let existing = editing, existing.region == region,
-           existing.category != "Other", !opts.contains(existing.category) {
+        var opts = AppStore.categories(in: region)
+        if let existing = editing, existing.region == region || existing.region == .other,
+           !existing.category.isEmpty, existing.category != "Other", !opts.contains(existing.category) {
             opts.insert(existing.category, at: 0)
         }
         return opts
     }
 
-    // Known primary movers for the chosen group (empty for a custom/unknown group), again
-    // keeping an edited exercise's own mover selectable.
+    // CLAUDE  Date 12/23/2026
+    // Agil's primary movers for the chosen group. An edited lift also keeps the mover it was saved
+    // with, so an old typed-in one isn't changed behind the user.
     private var moverOptions: [String] {
-        guard let region, !categoryIsCustom else { return [] }
-        var opts = store.movers(in: category, region: region)
+        guard let region else { return [] }
+        var opts = AppStore.movers(in: category, region: region)
         if let existing = editing, existing.category == category,
            !existing.primaryMover.isEmpty, !opts.contains(existing.primaryMover) {
             opts.insert(existing.primaryMover, at: 0)
@@ -155,58 +177,26 @@ struct NewExerciseView: View {
         return opts
     }
 
-    // Free-text mover entry: a custom group, or a group with no known movers. Otherwise
-    // the mover is a picker (2+) or auto-assigned + hidden (exactly 1).
-    private var showsMoverFreeText: Bool {
-        categoryIsCustom || moverOptions.isEmpty
+    // What the mover row shows and Save writes. A group with one mover always uses it; with
+    // several, a lift saved without a mover stays blank ("None") until one is picked.
+    private var resolvedMover: String {
+        if moverOptions.contains(primaryMover) { return primaryMover }
+        return moverOptions.count == 1 ? moverOptions[0] : ""
     }
 
-    // Canonical movers matching what's typed (case-insensitive), for the free-text path.
-    private var moverSuggestions: [String] {
-        let q = primaryMover.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return [] }
-        let matches = Exercise.commonPrimaryMovers.filter { $0.lowercased().contains(q) }
-        if matches.count == 1 && matches[0].lowercased() == q { return [] }
-        return Array(matches.prefix(6))
-    }
-
-    // MARK: - Picker bindings (map the "Custom…" sentinel to the *IsCustom flags)
+    // MARK: - Picker bindings
 
     private var categorySelection: Binding<String> {
         Binding(
-            get: {
-                if categoryIsCustom { return customTag }
-                return categoryOptions.contains(category) ? category : (categoryOptions.first ?? customTag)
-            },
+            get: { categoryOptions.contains(category) ? category : (categoryOptions.first ?? "") },
             set: { newValue in
-                if newValue == customTag {
-                    categoryIsCustom = true
-                    category = ""
-                    primaryMover = ""
-                    moverIsCustom = false
-                } else {
-                    categoryIsCustom = false
-                    category = newValue
-                    autofillMover()
-                }
+                category = newValue
+                autofillMover()
             })
     }
 
     private var moverSelection: Binding<String> {
-        Binding(
-            get: {
-                if moverIsCustom { return customTag }
-                return moverOptions.contains(primaryMover) ? primaryMover : (moverOptions.first ?? customTag)
-            },
-            set: { newValue in
-                if newValue == customTag {
-                    moverIsCustom = true
-                    primaryMover = ""
-                } else {
-                    moverIsCustom = false
-                    primaryMover = newValue
-                }
-            })
+        Binding(get: { resolvedMover }, set: { primaryMover = $0 })
     }
 
     var body: some View {
@@ -239,15 +229,11 @@ struct NewExerciseView: View {
                             }
                         }
                     }
-                    // Any real region: a picker of that region's sub-groups + Custom…
+                    // Any real region: a picker of that region's sub-groups
                     // (no muscle row until a region is picked; the footer says why).
                     else if region != nil {
                         Picker("Muscle group", selection: categorySelection) {
                             ForEach(categoryOptions, id: \.self) { Text($0).tag($0) }
-                            Text("Custom…").tag(customTag)
-                        }
-                        if categoryIsCustom {
-                            TextField("New muscle group", text: $category)
                         }
                     }
                 } header: {
@@ -260,6 +246,23 @@ struct NewExerciseView: View {
 
                 if region != nil && region != .cardio {
                     moverSection
+                }
+
+                // CLAUDE  Date 12/17/2026
+                // What the lift trains, for the split analysis. Pre-filled, so most never touch it.
+                if showsMuscles {
+                    let context = mappingContext
+                    MusclesWorkedSection(
+                        targets: mapping.targets(context),
+                        evidenceTitle: mapping.evidence(context).title,
+                        isLocked: mapping.isLocked(context),
+                        canReset: mapping.canReset(context),
+                        catalogNote: mapping.catalogEntry(context)?.note,
+                        repaintsPastWeeks: editing != nil,
+                        onSetRole: { zone, role in mapping.setRole(role, for: zone, in: mappingContext) },
+                        onCustomize: { mapping.customize(mappingContext) },
+                        onReset: { mapping.reset() },
+                        onWhy: showWhy)
                 }
 
                 // Claude  Date 08/18/2026
@@ -371,25 +374,12 @@ struct NewExerciseView: View {
                 guard let newRegion else { return }
                 // Autofill a sub-group for the new region (unless the current one already
                 // fits, e.g. mid-edit), then cascade the mover.
-                // CLAUDE  Date 10/24/2026 — an Other lift's own typed group (and mover) is
-                // kept as a Custom… group rather than swapped for the region's first one.
-                if !legacyGroup.isEmpty, category == legacyGroup,
-                   !categoryOptions.contains(category) {
-                    categoryIsCustom = true
-                    return
-                }
                 if !categoryOptions.contains(category) {
-                    categoryIsCustom = false
                     category = categoryOptions.first ?? newRegion.title
                 }
                 autofillMover()
             }
-            .onAppear(perform: primeCustomFlags)
-            .alert("Primary mover", isPresented: $showingMoverHelp) {
-                Button("Got it", role: .cancel) {}
-            } message: {
-                Text("The primary mover is the main muscle a lift drives — e.g. Quadriceps for a squat, or Latissimus Dorsi for a lat pulldown. It's shown under each exercise in your library. It's optional: leave it blank if you're unsure, or start typing to pick a muscle from the suggestions.")
-            }
+            .sheet(item: $why) { WhySheet(subject: $0) }
         }
     }
 
@@ -429,42 +419,21 @@ struct NewExerciseView: View {
     }
 
     // Claude  Date 07/09/2026
-    // Primary mover, cascaded from the muscle group: free-text (with canonical
-    // suggestions) when the group is unknown, a picker when the group works several
+    // Primary mover, cascaded from the muscle group: a picker when the group works several
     // muscles, or read-only auto-assigned when there's only one.
+    // (12/23, CLAUDE) Typing your own is gone. "None" is only listed while nothing is picked.
     @ViewBuilder private var moverSection: some View {
         Section {
-            if showsMoverFreeText {
-                HStack {
-                    TextField("Primary mover (optional)", text: $primaryMover)
-                    Button {
-                        showingMoverHelp = true
-                    } label: {
-                        Image(systemName: "questionmark.circle")
-                    }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("What is a primary mover?")
-                }
-                ForEach(moverSuggestions, id: \.self) { suggestion in
-                    Button {
-                        primaryMover = suggestion
-                    } label: {
-                        Label(suggestion, systemImage: "arrow.up.left.circle")
-                            .font(.subheadline)
-                    }
-                }
-            } else if moverOptions.count >= 2 {
+            if moverOptions.count >= 2 {
                 Picker("Primary mover", selection: moverSelection) {
+                    if resolvedMover.isEmpty {
+                        Text("None").tag("")
+                    }
                     ForEach(moverOptions, id: \.self) { Text($0).tag($0) }
-                    Text("Custom…").tag(customTag)
-                }
-                if moverIsCustom {
-                    TextField("New primary mover", text: $primaryMover)
                 }
             } else {
-                // Exactly one known mover for this group — assigned automatically.
-                LabeledContent("Primary mover", value: primaryMover)
+                // Exactly one known mover for this group, assigned automatically.
+                LabeledContent("Primary mover", value: resolvedMover)
             }
         } header: {
             Text("Primary mover")
@@ -483,42 +452,25 @@ struct NewExerciseView: View {
     }
 
     private var moverFooter: String {
-        if showsMoverFreeText {
-            return "The main muscle this lift drives. Optional — leave blank if you're not sure."
-        } else if moverOptions.count >= 2 {
-            return "This muscle group works more than one muscle — pick the one this lift emphasizes."
-        } else {
-            return "Set automatically from the muscle group."
-        }
+        moverOptions.count >= 2
+            ? "The main muscle this lift drives. Pick the one it emphasizes."
+            : "Set automatically from the muscle group."
     }
 
-    // Set primaryMover to the group's first known mover (or clear it if the group has
-    // none). Called when the group changes via the picker or a region switch.
+    // Called when the group changes via the picker or a region switch: an edited lift back on its
+    // own group gets its own mover back, anything else gets the group's first one.
     private func autofillMover() {
-        guard let region else { return }
-        moverIsCustom = false
-        primaryMover = store.movers(in: category, region: region).first ?? ""
-    }
-
-    // Reconcile the custom flags against the library once, on first appear (store isn't
-    // available in init). No region yet (new or Other lift) → nothing to reconcile.
-    private func primeCustomFlags() {
-        guard !primed else { return }
-        primed = true
-        guard let region else { return }
-        categoryIsCustom = !store.categories(in: region).contains(category)
-        if !categoryIsCustom {
-            let opts = store.movers(in: category, region: region)
-            moverIsCustom = !opts.isEmpty && !primaryMover.isEmpty && !opts.contains(primaryMover)
+        if let existing = editing, existing.category == category {
+            primaryMover = existing.primaryMover
+        } else {
+            primaryMover = moverOptions.first ?? ""
         }
     }
 
     // Resolve the muscle group + primary mover from the current form state. Shared by
     // every save path so in-place and new-lift saves normalize identically.
     // Claude  Date 06/09/2026 last changed: 10/24/2026 by: CLAUDE
-    // A region is always a real sub-group (custom-but-blank falls back to a known one),
-    // never "Other". Free-typed
-    // movers get snapped to canonical spelling; picked/auto ones are already canonical.
+    // A region is always a real sub-group, never "Other", and the mover is always one the row shows.
     // (07/13) Factored out of the old save() so "Save" and "Save as New Lift" share it.
     // Claude  Date 09/07/2026
     // Always offers a machine (Treadmill by default) so the picker can't sit empty, and
@@ -535,16 +487,8 @@ struct NewExerciseView: View {
         // primary mover, matching the seed machines, so it can never land a bar in the
         // sets-per-muscle-group chart under a stale group the user had picked before.
         if region == .cardio { return ("Cardio", "") }
-        let resolvedCategory: String
-        if categoryIsCustom {
-            let t = category.trimmingCharacters(in: .whitespaces)
-            resolvedCategory = t.isEmpty ? (store.categories(in: region).first ?? region.title) : t
-        } else {
-            resolvedCategory = category
-        }
-        let resolvedMover = (showsMoverFreeText || moverIsCustom)
-            ? Exercise.normalizedPrimaryMover(primaryMover)
-            : primaryMover
+        let resolvedCategory = categoryOptions.contains(category)
+            ? category : (categoryOptions.first ?? region.title)
         return (resolvedCategory, resolvedMover)
     }
 
@@ -592,6 +536,8 @@ struct NewExerciseView: View {
         // lift's region away from Cardio has to drop the machine, or it keeps logging bouts.
         existing.cardioMachine = resolvedCardioMachine
         existing.loadStyle = resolvedLoadStyle
+        // CLAUDE  Date 12/17/2026: the muscle mapping. nil keeps a seed lift on Agil's.
+        existing.customTargets = mapping.targetsToSave(mappingContext)
         store.updateExercise(existing)
         onCreate(existing)
         dismiss()
@@ -621,7 +567,8 @@ struct NewExerciseView: View {
             brand: canBeBranded ? brand : "",
             equipmentType: equipmentType,
             cardioMachine: resolvedCardioMachine,
-            loadStyle: resolvedLoadStyle
+            loadStyle: resolvedLoadStyle,
+            customTargets: mapping.targetsToSave(mappingContext)
         )
         onCreate(created)
         dismiss()

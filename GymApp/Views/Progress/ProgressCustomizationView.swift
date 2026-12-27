@@ -18,7 +18,7 @@ enum ProgressCustomizationMode: Hashable, CaseIterable {
         switch self {
         case .lifting:
             return [.workoutActivity, .recap, .summary, .oneRepMax,
-                    .frequency, .muscleGroups, .personalRecords]
+                    .frequency, .muscleGroups, .muscleMap, .personalRecords]
         case .nutrition:
             return [.foodActivity, .proteinIntake, .proteinFoods,
                     .carbIntake, .carbFoods, .fatIntake, .fatFoods,
@@ -54,6 +54,7 @@ enum ProgressWidgetKind: String, Identifiable, Equatable {
     case oneRepMax
     case frequency
     case muscleGroups
+    case muscleMap
     case personalRecords
     case foodActivity
     case proteinIntake
@@ -79,6 +80,7 @@ enum ProgressWidgetKind: String, Identifiable, Equatable {
         case .oneRepMax: return "Estimated 1RM"
         case .frequency: return "Workout frequency"
         case .muscleGroups: return "Muscle groups"
+        case .muscleMap: return "Muscle map"
         case .personalRecords: return "Personal records"
         case .foodActivity: return "Food activity"
         case .proteinIntake: return "Daily protein intake"
@@ -101,6 +103,7 @@ enum ProgressWidgetKind: String, Identifiable, Equatable {
         case .oneRepMax: return "Estimated strength progress for each exercise."
         case .frequency: return "Workouts grouped by week, month, or year."
         case .muscleGroups: return "Completed set volume across muscle groups."
+        case .muscleMap: return "How often you trained each muscle, against the 2x a week research supports."
         case .personalRecords: return "Your most recently achieved best sets."
         case .foodActivity: return "Days tracked or within 200 calories of your goal."
         case .proteinIntake: return "Protein logged each day compared with your daily goal."
@@ -123,6 +126,7 @@ enum ProgressWidgetKind: String, Identifiable, Equatable {
         case .oneRepMax: return "chart.xyaxis.line"
         case .frequency: return "chart.bar.fill"
         case .muscleGroups: return "figure.strengthtraining.traditional"
+        case .muscleMap: return "figure.arms.open"
         case .personalRecords: return "trophy.fill"
         case .proteinIntake: return "chart.bar.fill"
         case .carbIntake: return "chart.bar.fill"
@@ -307,6 +311,8 @@ private struct ProgressWidgetPreview: View {
             barPreview
         case .muscleGroups:
             musclePreview
+        case .muscleMap:
+            muscleMapPreview
         case .personalRecords:
             recordsPreview
         case .proteinIntake:
@@ -390,6 +396,24 @@ private struct ProgressWidgetPreview: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 7))
             }
+        }
+    }
+
+    // CLAUDE  Date 12/17/2026
+    // A figure beside four bars in the band ramp's shades (data-free, like the others).
+    private var muscleMapPreview: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "figure.arms.open")
+                .font(.system(size: 38))
+                .foregroundStyle(accent.opacity(0.85))
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach([(0.95, 120.0), (0.66, 92.0), (0.38, 64.0), (0.14, 36.0)], id: \.0) { shade, width in
+                    Capsule()
+                        .fill(accent.opacity(shade))
+                        .frame(width: width, height: 7)
+                }
+            }
+            Spacer(minLength: 0)
         }
     }
 

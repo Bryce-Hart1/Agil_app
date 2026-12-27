@@ -106,6 +106,10 @@ private struct PresetEditor: View {
                 
             }
 
+            // CLAUDE  Date 12/22/2026
+            // What this workout hits, updating as lifts and set counts change below it.
+            WorkoutMusclesSection(preset: preset, exercises: store.exercises)
+
             ForEach($preset.items) { $item in
                 Section {
                     RepRangeRow(targetRepRange: $item.targetRepRange) { bound in

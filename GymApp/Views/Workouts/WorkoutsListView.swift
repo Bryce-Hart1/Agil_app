@@ -39,6 +39,11 @@ struct WorkoutsListView: View {
     // confirmation alert is up. An array because .onDelete hands over an IndexSet —
     // in practice always one row, but the alert copy handles either.
     @State private var pendingDelete: [Workout] = []
+    // CLAUDE  Date 12/23/2026
+    // The clock the "Next" section reads. Refreshed when the app comes back or the date changes, so
+    // a rest day gives way to the next workout without a relaunch.
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var now = Date()
 
     // How many recent workouts History shows before "Show all".
     private static let historyPreviewCount = 3
@@ -65,7 +70,7 @@ struct WorkoutsListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if hasNoWorkouts { getStarted } else { workoutList }
+                if hasNoWorkouts && nextSplitDay == nil { getStarted } else { workoutList }
             }
             .navigationTitle("Workouts")
             .themed(theme.current)
@@ -144,7 +149,13 @@ struct WorkoutsListView: View {
             // Claude  Date 06/16/2026
             // Honor a jump-back request from the mini-bar (works whether this view was
             // already alive or freshly created when the tab/mode switched).
-            .onAppear { consumeRequestedWorkout() }
+            .onAppear {
+                now = Date()
+                consumeRequestedWorkout()
+            }
+            .onChange(of: scenePhase) { if $0 == .active { now = Date() } }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
+                .receive(on: DispatchQueue.main)) { _ in now = Date() }
             .onChange(of: session.requestedWorkoutID) { _ in consumeRequestedWorkout() }
         }
     }
@@ -261,6 +272,13 @@ struct WorkoutsListView: View {
                         ActiveWorkoutRow(workout: active)
                     }
                 }
+            } else if let split = store.activeSplit, let next = nextSplitDay {
+                // CLAUDE  Date 12/23/2026
+                // The active split's next day, one tap to start. Hidden while a workout is running,
+                // since only one can run at a time and "In progress" takes this spot.
+                Section("Next") {
+                    NextSplitDayRow(split: split, next: next, now: now) { start($0) }
+                }
             }
 
             Section {
@@ -269,7 +287,8 @@ struct WorkoutsListView: View {
                     // (07/25) Only the mid-session case reaches this now — a first-run
                     // install with no workouts at all gets `getStarted` instead, so the
                     // old "No workouts yet. Tap + to log one." branch is gone.
-                    Text("Finish your active workout to see it here.")
+                    Text(store.activeWorkout == nil ? "Finished workouts show up here."
+                                                    : "Finish your active workout to see it here.")
                         .foregroundStyle(.secondary)
                         .supportingTextFont()
                 } else {
@@ -325,6 +344,9 @@ struct WorkoutsListView: View {
         let date = workout.date.formatted(.dateTime.weekday(.wide).month().day())
         return "Your workout from \(date) will be removed. \(tail)"
     }
+
+    /// What the active split has next, or nil with no active split (or one with no workouts).
+    private var nextSplitDay: NextSplitDay? { store.activeSplit?.nextDay(now: now) }
 
     /// Adds a new workout to the store and navigates into its editor (as new).
     private func start(_ workout: Workout) {

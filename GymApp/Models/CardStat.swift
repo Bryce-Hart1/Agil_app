@@ -45,7 +45,7 @@ enum CardStat: String, CaseIterable, Identifiable {
 
     // CLAUDE  Date 09/05/2026
     // True when the rendered value embeds a string the USER typed — an exercise name,
-    // a brand, or a custom muscle group (all three are free TextFields with no
+    // a brand, or an old typed-in muscle group (all three are free TextFields with no
     // validation beyond non-empty). These tiles render locally but must never leave the
     // device until the backend screens them; see docs/card_contract.md.
     var carriesUserText: Bool {

@@ -83,6 +83,11 @@ struct UserProfile: Codable, Hashable {
     // The card's header, avatar, progress style and text colour (see CardLayout). Edited
     // by tapping those parts in Edit Profile Card; synced to friends via SharedCard.
     var cardLayout: CardLayout
+    // CLAUDE  Date 12/17/2026
+    // Whether the one-time "Set up your plan" sheet after onboarding has been shown (taken or
+    // skipped). Profiles saved before it existed decode as true, so existing users never see it;
+    // the Build tab's My Split card is their way in.
+    var hasSeenPlanOffer: Bool
 
     init(displayName: String = "", hasOnboarded: Bool = false,
          cardStyleID: String = CardStyle.defaultStyle.id,
@@ -94,7 +99,8 @@ struct UserProfile: Codable, Hashable {
          cardBackStyleID: String? = nil, cardBackHeroStat: String? = nil,
          cardBackStatIDs: [String] = [], bodyweightLb: Double? = nil,
          showsBadgeNamesOnCard: Bool = true,
-         cardLayout: CardLayout = .default) {
+         cardLayout: CardLayout = .default,
+         hasSeenPlanOffer: Bool = false) {
         self.displayName = displayName
         self.hasOnboarded = hasOnboarded
         self.cardStyleID = cardStyleID
@@ -110,6 +116,7 @@ struct UserProfile: Codable, Hashable {
         self.bodyweightLb = bodyweightLb
         self.showsBadgeNamesOnCard = showsBadgeNamesOnCard
         self.cardLayout = cardLayout
+        self.hasSeenPlanOffer = hasSeenPlanOffer
     }
 
     // Claude  Date 06/12/2026 last changed: 06/13/2026 by: Claude
@@ -124,7 +131,7 @@ struct UserProfile: Codable, Hashable {
         case displayName, hasOnboarded, cardStyleID, dataMode, showcasedAchievementIDs,
              gender, hasSeenTour, nutritionSetup, tookFirstStep,
              cardBackStyleID, cardBackHeroStat, cardBackStatIDs, bodyweightLb,
-             showsBadgeNamesOnCard, cardLayout
+             showsBadgeNamesOnCard, cardLayout, hasSeenPlanOffer
     }
     private enum LegacyKeys: String, CodingKey { case cardColorHex }
     init(from decoder: Decoder) throws {
@@ -156,6 +163,9 @@ struct UserProfile: Codable, Hashable {
         // CLAUDE  Date 09/24/2026 — new field; older profiles get today's layout. try? on
         // top of CardLayout's own tolerant decode, so a bad value can never reset the profile.
         cardLayout = (try? c.decodeIfPresent(CardLayout.self, forKey: .cardLayout)) ?? .default
+        // CLAUDE  Date 12/17/2026, new field. Older profiles count as having seen the plan offer
+        // (it is for people finishing onboarding now).
+        hasSeenPlanOffer = try c.decodeIfPresent(Bool.self, forKey: .hasSeenPlanOffer) ?? hasOnboarded
         if let id = try c.decodeIfPresent(String.self, forKey: .cardStyleID) {
             cardStyleID = id
         } else {

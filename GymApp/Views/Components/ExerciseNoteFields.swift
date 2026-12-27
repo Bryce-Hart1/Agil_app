@@ -65,7 +65,7 @@ struct ExerciseNoteFields: View {
         // A lift deleted out from under an open editor has no perma note to edit;
         // the session note still belongs to this workout, so it stays.
         if store.exercise(for: exerciseId) != nil {
-            noteRow(
+            NoteRow(
                 icon: "pin.fill",
                 tint: accent,
                 placeholder: "Exercise note (always shows for this lift)",
@@ -80,7 +80,7 @@ struct ExerciseNoteFields: View {
             // one of them visibly has text in it and the other shows its placeholder.
             let hasNote = !(sessionNote ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let filled = hasNote && !sessionNoteIsExpiring
-            noteRow(
+            NoteRow(
                 icon: filled ? "bubble.left.fill" : "bubble.left",
                 tint: accent.opacity(0.45),
                 placeholder: "Note for next time (shows once, next session)",
@@ -98,34 +98,59 @@ struct ExerciseNoteFields: View {
             )
         }
     }
+}
 
-    // Claude  Date 08/04/2026 last changed: 08/07/2026 by: Claude
-    // Shared row body. The leading bar is what carries the tier at a glance once a
-    // note is filled in — the placeholder text explaining which is which is gone
-    // by then, and an icon alone is too small to read as a category.
-    //
-    // (08/07) Set in .subheadline rather than the inherited body size, and allowed up
-    // to six lines. These placeholders are long enough to be sentences, and at body
-    // size in the app's wide mono face the tail of both of them was cut off — which is
-    // exactly the text that says which tier the row is.
-    private func noteRow(icon: String, tint: Color, placeholder: String,
-                         text: Binding<String>) -> some View {
+// Claude  Date 08/04/2026 last changed: 08/07/2026 by: Claude
+// Shared row body. The leading bar is what carries the tier at a glance once a
+// note is filled in: the placeholder text explaining which is which is gone
+// by then, and an icon alone is too small to read as a category.
+//
+// (08/07) Set in .subheadline rather than the inherited body size.
+//
+// CLAUDE  Date 12/23/2026
+// A TextField cuts its own placeholder to one line and "…" even when it can grow, so the
+// placeholder is a Text behind an empty field, which wraps and gives the row its height. The
+// bar is an overlay so the text alone sizes the row, and a note grows with no line limit.
+private struct NoteRow: View {
+    let icon: String
+    let tint: Color
+    let placeholder: String
+    @Binding var text: String
+    // A tap anywhere on the row starts typing: the empty field is one line tall, but its wrapped
+    // placeholder is taller.
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(tint)
-                .frame(width: 3)
-                .frame(maxHeight: .infinity)
-
             Image(systemName: icon)
                 .font(.caption2)
                 .foregroundStyle(tint)
                 .frame(width: 14)
                 .padding(.top, 3)
 
-            TextField(placeholder, text: text, axis: .vertical)
-                .font(.subheadline)
-                .lineLimit(1...6)
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text(placeholder)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                TextField("", text: $text, axis: .vertical)
+                    .focused($isFocused)
+                    .lineLimit(1...)
+                    .accessibilityLabel(placeholder)
+            }
+            .font(.subheadline)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .padding(.leading, 13)
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(tint)
+                .frame(width: 3)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { isFocused = true }
     }
 }

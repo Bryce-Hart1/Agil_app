@@ -64,7 +64,8 @@ enum HelpGuideCatalog {
         HelpGuideSection(id: "you", title: "Your profile",
                          guides: [userCard, prsAndAchievements, appTheme, font]),
         HelpGuideSection(id: "lifting", title: "Lifting",
-                         guides: [newWorkout, presetWorkout, buildPreset, customExercise, progressWidget]),
+                         guides: [newWorkout, presetWorkout, buildPreset, customExercise, progressWidget,
+                                  splitScoring]),
         HelpGuideSection(id: "food", title: "Food", guides: [logMeal, customFood, recipe])
     ]
 
@@ -152,6 +153,18 @@ enum HelpGuideCatalog {
         summary: "Choose the charts on Progress.",
         icon: .asset("chart-scatter"),
         content: .article("On the Lifting side, open the Progress tab and tap the pencil at the top left, or Edit Progress at the bottom of the page.\n\nPick Workouts or Food at the top, then tap + on a widget to add it or the check to remove it. Changes save right away.\n\nFood widgets show below your workout charts. Weight trend starts off, and Daily water intake only shows while water tracking is on.")
+    )
+
+    // CLAUDE  Date 12/17/2026
+    // The plain-language version of science_based_programming.md section 3. The numbers (1, half,
+    // a quarter, about 2 sets, 2x, the 1x band edge) come from MuscleZoneScoring, so change both
+    // together. It names the screens it points at (Build > My Split, Progress > Muscle map).
+    static let splitScoring = HelpGuide(
+        id: "split-scoring",
+        title: "How Agil scores your split",
+        summary: "What the muscle map counts.",
+        icon: .system("figure.arms.open"),
+        content: .article("Agil counts how many times a week each muscle gets trained. Studies suggest at least twice a week is a good target. You'll see it in the Build tab under My Split, and on the Progress tab in the Muscle map widget.\n\nEvery lift is mapped to the muscles it works. A muscle the lift is for counts as a full set, one it also works counts as half a set, and one that only helps counts as a quarter set. To see what a lift's mapping is based on, tap the lift in a muscle's sheet, or tap Why this mapping? in the exercise editor, where you can also change it. A left and right pair of a one-sided lift counts as one set.\n\nA day is a hit for a muscle once it adds up to about 2 of those weighted sets. Twenty sets in one day is still one hit, because this counts how often you train a muscle, not how much.\n\nYour weekly number is your hits added up over your cycle, scaled to 7 days. In the planner that comes from your workouts' set counts, using 3 sets where a lift has none. On Progress it comes from sets you actually completed, over the last 7 days or as the average week of the last 4 weeks. Cardio doesn't count.\n\nThe colors: gray is not trained, then low under 1x a week, close from 1x up to 2x, and on target at 2x or more. Agil only tells you the number and the target. It never tells you what to add.\n\nFrequency isn't the whole picture. One study found twice a week beat once a week, but a later analysis found that when your weekly sets are equal, how you split them matters less. Agil shows frequency because it's simple to act on. Tap Why twice a week? in the planner or a muscle's sheet to read the studies.")
     )
 
     // MARK: - Food

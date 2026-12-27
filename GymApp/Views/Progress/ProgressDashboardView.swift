@@ -61,6 +61,11 @@ struct ProgressDashboardView: View {
     // EDIT to an existing workout won't trigger it, which is fine given how often this
     // tab re-appears.
     @State private var recap: MonthlyRecap?
+    // CLAUDE  Date 12/17/2026
+    // The Muscle map card's window (kept across launches) and what it has open. The sheets hang
+    // off the List below, not off the card, so the card re-rendering never drops an open sheet.
+    @AppStorage("progressMuscleMapWindow") private var muscleMapWindow: FrequencyWindow = .lastWeek
+    @State private var muscleMapPresentation = SplitAnalysisPresentation()
 
     // A trend needs at least three separate sessions to say anything useful.
     private static let minimumOneRepMaxSessions = 3
@@ -79,6 +84,7 @@ struct ProgressDashboardView: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .themed(theme.current)
+            .muscleMapSheets(window: muscleMapWindow, presentation: $muscleMapPresentation)
             // Claude  Date 07/13/2026
             // Centered mode-switcher pill in the nav bar (shared by all root tabs).
             .modeNotchToolbar(tab: AgilTabItem.progress.tag)
@@ -114,6 +120,9 @@ struct ProgressDashboardView: View {
             }
             .onChange(of: store.workouts.count) { _ in refreshRecap() }
             .onChange(of: store.activityLog.count) { _ in refreshRecap() }
+            // CLAUDE  Date 12/22/2026: a lift's muscle mapping can be edited from this page, and
+            // the recap's map reads it.
+            .onChange(of: store.exercises) { _ in refreshRecap() }
             .onChange(of: oneRepMaxExercises.map(\.id)) { _ in
                 synchronizeSelectedExercise()
             }
@@ -172,6 +181,9 @@ struct ProgressDashboardView: View {
             if !filteredWorkouts.isEmpty { frequencySection }
         case .muscleGroups:
             if !filteredWorkouts.isEmpty { muscleGroupSection }
+        case .muscleMap:
+            // Hides itself when the last 28 days hold no completed strength set.
+            MuscleMapCard(window: $muscleMapWindow, presentation: $muscleMapPresentation)
         case .personalRecords:
             if !filteredWorkouts.isEmpty { personalRecordsSection }
         case .foodActivity, .proteinIntake, .carbIntake, .fatIntake,

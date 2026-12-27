@@ -82,6 +82,11 @@ struct AddBrandVariantView: View {
                             EquipmentBadge(type: equipment, style: .detail)
                         }
                     }
+                    // CLAUDE  Date 12/17/2026
+                    // The muscle mapping is copied by addBrandVariant, so say it comes along.
+                    if !base.resolvedTargets.isEmpty {
+                        LabeledContent("Muscles worked", value: "Same as the original")
+                    }
                 } footer: {
                     if duplicate != nil {
                         Text("You already have this one. Saving will just use it.")

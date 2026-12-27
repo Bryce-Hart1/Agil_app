@@ -145,6 +145,14 @@ struct MonthlyRecap {
     /// Gains only, largest first.
     let strengthShifts: [StrengthShift]
 
+    // CLAUDE  Date 12/22/2026
+    // The average training week per muscle zone, and how many weeks it covers, for the card's body
+    // map. Read from the workouts, NOT the ledger like the figures above: it has to agree with the
+    // Muscle map card on the same page, and nothing competes on it.
+    let zoneFrequencies: [MuscleZone: Double]
+    let zoneWeeks: Int
+    var hasZoneData: Bool { zoneFrequencies.values.contains { $0 > 0 } }
+
     /// Whether there's anything worth showing. Set count, not workout count: an
     /// in-progress-only window has workouts but no credited work.
     var hasData: Bool { totalSets > 0 }
@@ -253,6 +261,11 @@ struct MonthlyRecap {
         let best = Self.bestSession(among: sessions, events: events, exercises: exercises)
         bestSession = best
         bestSessionDate = best?.date
+
+        let averageWeek = MuscleZoneScoring.averageWeek(workouts: allWorkouts, exercises: exercises,
+                                                        days: days, now: end, calendar: calendar)
+        zoneFrequencies = averageWeek.frequencies
+        zoneWeeks = averageWeek.weeks
     }
 
     // MARK: - Pieces

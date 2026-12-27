@@ -195,10 +195,15 @@ struct Workout: Identifiable, Codable, Hashable {
     // ranges, and set counts back onto the source template. Synthesized decode below
     // defaults it to nil for workouts saved before the field existed.
     var presetID: UUID?
+    // CLAUDE  Date 12/23/2026
+    // The split day this workout was started for (nil unless started from "Next" on the Workouts
+    // tab). Finishing it moves that split on to the following day.
+    var splitDayID: UUID?
 
     init(id: UUID = UUID(), date: Date = Date(), exercises: [LoggedExercise] = [],
          notes: String = "", isFinished: Bool = false,
-         startedAt: Date = Date(), finishedAt: Date? = nil, presetID: UUID? = nil) {
+         startedAt: Date = Date(), finishedAt: Date? = nil, presetID: UUID? = nil,
+         splitDayID: UUID? = nil) {
         self.id = id
         self.date = date
         self.exercises = exercises
@@ -207,6 +212,7 @@ struct Workout: Identifiable, Codable, Hashable {
         self.startedAt = startedAt
         self.finishedAt = finishedAt
         self.presetID = presetID
+        self.splitDayID = splitDayID
     }
 
     /// Total number of sets across all exercises in this workout.
@@ -290,7 +296,7 @@ struct Workout: Identifiable, Codable, Hashable {
     // appear as in-progress. New workouts use the init default (false = active).
     // encode(to:) is synthesized.
     enum CodingKeys: String, CodingKey {
-        case id, date, exercises, notes, isFinished, startedAt, finishedAt, presetID
+        case id, date, exercises, notes, isFinished, startedAt, finishedAt, presetID, splitDayID
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -307,6 +313,7 @@ struct Workout: Identifiable, Codable, Hashable {
         // Claude  Date 07/13/2026
         // Source preset link: absent on older workouts (they weren't tagged), so nil.
         presetID = try c.decodeIfPresent(UUID.self, forKey: .presetID)
+        splitDayID = try c.decodeIfPresent(UUID.self, forKey: .splitDayID)
     }
 }
 

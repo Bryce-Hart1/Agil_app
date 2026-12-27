@@ -29,6 +29,9 @@ struct RootTabView: View {
     // our bar speaks screen tags and goes through `selectedTag`.
     @AppStorage("selectedTabPosition") private var tabPosition = 1
     @State private var selectedNutritionDate = Date()
+    // CLAUDE  Date 12/17/2026
+    // The "Set up your plan" offer shown once between onboarding and the tour (PlanOfferView).
+    @State private var showPlanOffer = false
     // Claude  Date 07/27/2026
     // Frames reported by tour targets that can't carry a preference anchor — today
     // just the ModeNotch, hosted in a UIKit nav bar. Owned here and injected into
@@ -126,6 +129,12 @@ struct RootTabView: View {
         .preferredColorScheme(theme.current.preferredColorScheme)
         .fullScreenCover(isPresented: showOnboarding) {
             OnboardingView()
+        }
+        // CLAUDE  Date 12/17/2026
+        // Once, right after onboarding and before the tour. Closing it (any way) asks what comes
+        // next, which is the tour. See UserProfile.nextFirstRunStep.
+        .sheet(isPresented: $showPlanOffer, onDismiss: { runFirstRunStep(after: 0.5) }) {
+            PlanOfferView(onClose: { showPlanOffer = false })
         }
         // Claude  Date 07/11/2026
         // Full-screen rest countdown, opened by tapping the mini-bar or the inline
@@ -298,13 +307,12 @@ struct RootTabView: View {
             // gate (ModeNotch.presentableCheckIn) keeps it out of the way of the tour
             // that starts just below.
             store.recordDailyCheckIn()
-            guard !store.profile.hasSeenTour else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { store.startTour() }
+            // CLAUDE  Date 12/17/2026: the plan offer comes first when it hasn't been seen;
+            // otherwise this is the tour start it always was.
+            runFirstRunStep(after: 0.8)
         }
         .onAppear {
-            if store.profile.hasOnboarded && !store.profile.hasSeenTour {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { store.startTour() }
-            }
+            runFirstRunStep(after: 1.0)
         }
         // Claude  Date 06/18/2026
         // Keep the shared card in sync (Friends mode only). Push on launch + whenever
@@ -525,6 +533,20 @@ struct RootTabView: View {
         tabPosition = AgilTabItem.journal.position
         guard !session.showFullScreenTimer, store.profile.hasOnboarded else { return }
         bodyStore.requestedFlow = .checkIn
+    }
+
+    // CLAUDE  Date 12/17/2026
+    // Shows whichever first-run screen is next (UserProfile.nextFirstRunStep): the plan offer, then
+    // the tour. The delay lets the cover or sheet that just closed finish animating away. Nothing
+    // happens for a profile that has seen both, or while onboarding is still up.
+    private func runFirstRunStep(after delay: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            switch store.profile.nextFirstRunStep {
+            case .planOffer: showPlanOffer = true
+            case .tour:      store.startTour()
+            case .none:      break
+            }
+        }
     }
 
     // One binding per flow, so two presentations can share one published request without

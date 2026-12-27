@@ -35,6 +35,13 @@ final class AppStore: ObservableObject {
         }
     }
     @Published var presets: [WorkoutPreset] { didSet { persistence.save(presets, to: Self.presetsFile) } }
+    // CLAUDE  Date 12/17/2026
+    // The user's training splits (rotating cycles of preset days) and which one is active, saved
+    // together to splits.json so the pointer and the list can't drift apart. `splits` is editable
+    // in place like `presets` (the cycle editor binds to it); the active pointer changes only
+    // through setActiveSplit / addSplit / deleteSplit, and a dangling pointer just reads as "none".
+    @Published var splits: [TrainingSplit] { didSet { saveSplits() } }
+    @Published private(set) var activeSplitID: UUID? { didSet { saveSplits() } }
     // Claude  Date 06/09/2026
     // Local user profile (display name). Persisted like everything else.
     @Published var profile: UserProfile { didSet { persistence.save(profile, to: Self.profileFile) } }
@@ -385,6 +392,8 @@ final class AppStore: ObservableObject {
     private static let seedVersionFile = "seed_library_version.json"
     private static let workoutsFile = "workouts.json"
     private static let presetsFile = "presets.json"
+    // CLAUDE  Date 12/17/2026, training splits and the active-split pointer (StoredSplits).
+    private static let splitsFile = "splits.json"
     private static let profileFile = "profile.json"
     private static let achievementsFile = "achievements.json"
     // Claude  Date 07/24/2026 — was celebrated_achievements.json; renamed with the
@@ -423,12 +432,29 @@ final class AppStore: ObservableObject {
     init(persistence: PersistenceService = PersistenceService()) {
         self.persistence = persistence
 
+        // CLAUDE  Date 12/17/2026
+        // Debug-only guard: every seed lift needs a muscle-zone entry in ExerciseTargeting, so a
+        // seed rename or addition that misses the catalog fails loudly here. Release builds skip it.
+        #if DEBUG
+        let targetingProblems = ExerciseTargeting.problems(forSeeds: AppStore.seedExercises)
+        assert(targetingProblems.isEmpty, targetingProblems.joined(separator: "; "))
+        // The same for the premade split catalog: a day naming a workout that isn't shipped.
+        let splitCatalogProblems = PremadeSplits.problems()
+        assert(splitCatalogProblems.isEmpty, splitCatalogProblems.joined(separator: "; "))
+        #endif
+
         // Note: assignments in init do NOT trigger the didSet observers above,
         // so we save the seed explicitly below on first launch.
         let loadedExercises = persistence.load(Self.exercisesFile, default: [Exercise]())
         self.exercises = loadedExercises.isEmpty ? AppStore.seedExercises : loadedExercises
         self.workouts = persistence.load(Self.workoutsFile, default: [Workout]())
         self.presets = persistence.load(Self.presetsFile, default: [WorkoutPreset]())
+        // CLAUDE  Date 12/17/2026, no splits file (every older install) means no splits and no
+        // active one. A saved pointer to a split that isn't in the list is dropped here.
+        let storedSplits = persistence.load(Self.splitsFile, default: StoredSplits())
+        self.splits = storedSplits.splits
+        self.activeSplitID = storedSplits.splits.contains { $0.id == storedSplits.activeSplitID }
+            ? storedSplits.activeSplitID : nil
         self.profile = persistence.load(Self.profileFile, default: UserProfile())
         self.unlockedAchievementIDs = persistence.load(Self.achievementsFile, default: Set<String>())
         self.openedAchievementIDs = persistence.load(Self.openedFile, default: Set<String>())
@@ -957,6 +983,8 @@ final class AppStore: ObservableObject {
         // Training.
         workouts = []
         presets = []
+        splits = []
+        activeSplitID = nil
         activityLog = []
         exercises = AppStore.seedExercises
 
@@ -1173,20 +1201,23 @@ final class AppStore: ObservableObject {
     // introduce a second spelling of a brand the library already has. Also started
     // forwarding `note` — it was silently dropped before, so a lift created from a
     // template lost its form cue.
+    // CLAUDE  Date 12/17/2026
+    // `customTargets` is the exercise editor's muscle mapping; nil leaves the lift on Agil's.
     @discardableResult
     func addExercise(name: String, region: MuscleRegion = .other, category: String,
                      isUnilateral: Bool = false, liftType: LiftType? = nil,
                      primaryMover: String = "", quality: LiftQuality? = nil,
                      isBodyweight: Bool = false, note: String? = nil,
                      brand: String = "", equipmentType: EquipmentType? = nil,
-                     cardioMachine: CardioMachine? = nil, loadStyle: LoadStyle? = nil) -> Exercise {
+                     cardioMachine: CardioMachine? = nil, loadStyle: LoadStyle? = nil,
+                     customTargets: [ZoneTarget]? = nil) -> Exercise {
         let exercise = Exercise(name: name, region: region, category: category,
                                 isUnilateral: isUnilateral, liftType: liftType,
                                 primaryMover: primaryMover, quality: quality,
                                 isBodyweight: isBodyweight, note: note,
                                 brand: Exercise.normalizedBrand(brand, in: exercises),
                                 equipmentType: equipmentType, cardioMachine: cardioMachine,
-                                loadStyle: loadStyle)
+                                loadStyle: loadStyle, customTargets: customTargets)
         exercises.append(exercise)
         return exercise
     }
@@ -1228,7 +1259,11 @@ final class AppStore: ObservableObject {
                                // CLAUDE  Date 10/14/2026 — loadStyle rides along (still plate-
                                // loaded); plateSetup doesn't, since another brand's sled weighs
                                // something else.
-                               loadStyle: source.loadStyle)
+                               loadStyle: source.loadStyle,
+                               // CLAUDE  Date 12/17/2026: the user's muscle mapping rides along
+                               // too (same movement, same muscles). A nil mapping stays nil: the
+                               // variant shares the name, so it still follows the catalog.
+                               customTargets: source.customTargets)
         exercises.append(variant)
         return variant
     }
@@ -1277,22 +1312,20 @@ final class AppStore: ObservableObject {
         }
     }
 
-    // Claude  Date 07/09/2026
-    // Options for the cascading muscle pickers in the exercise editor, both DERIVED from
-    // the current library so they stay self-maintaining (no hand-kept table): the distinct
-    // muscle sub-groups within a region, and the distinct primary movers within one of
-    // those sub-groups. The "Other" catch-all is excluded from the group list — it only
-    // exists as a category under Region = .other.
-    func categories(in region: MuscleRegion) -> [String] {
-        let cats = exercises.filter { $0.region == region }.map(\.category)
+    // Claude  Date 07/09/2026 last changed: 12/23/2026 by: CLAUDE
+    // Options for the cascading muscle pickers in the exercise editor. Groups are Agil's own, read
+    // from the seed library: typed-in groups are gone (Bryce, 12/23/26), so one saved on an old
+    // lift isn't offered to others. Movers work the same way; a group Agil doesn't have (an old
+    // typed-in one) offers every mover in its region, so the lift can still be given one.
+    static func categories(in region: MuscleRegion) -> [String] {
+        let cats = seedExercises.filter { $0.region == region }.map(\.category)
         return Array(Set(cats)).filter { $0 != "Other" }.sorted()
     }
 
-    func movers(in category: String, region: MuscleRegion) -> [String] {
-        let m = exercises
-            .filter { $0.region == region && $0.category == category && !$0.primaryMover.isEmpty }
-            .map(\.primaryMover)
-        return Array(Set(m)).sorted()
+    static func movers(in category: String, region: MuscleRegion) -> [String] {
+        let lifts = seedExercises.filter { $0.region == region && !$0.primaryMover.isEmpty }
+        let inGroup = lifts.filter { $0.category == category }
+        return Array(Set((inGroup.isEmpty ? lifts : inGroup).map(\.primaryMover))).sorted()
     }
 
     // Claude  Date 08/18/2026
@@ -1451,6 +1484,7 @@ final class AppStore: ObservableObject {
         // the app spent backgrounded or the phone was locked.
         workouts[index].finishedAt = finishDate ?? Date()
         workouts[index].isFinished = true
+        advanceSplit(after: workouts[index])
 
         // Claude  Date 06/16/2026 last changed: 07/21/2026 by: Claude
         // Queue the performance card from the now-finished workout. RootTabView shows
@@ -2129,6 +2163,21 @@ final class AppStore: ObservableObject {
                              premadeID: premade.id)
     }
 
+    // CLAUDE  Date 12/22/2026
+    // A template's lifts and sets as a throwaway preset, plus the library to read it with, for the
+    // premade screen's muscle map. Unlike premadePresetPreview it still works when a lift is not in
+    // the library: the lift an install would create is included. Nothing is saved.
+    func premadeMusclePreview(_ premade: PremadeWorkout) -> (preset: WorkoutPreset, exercises: [Exercise]) {
+        var created: [Exercise] = []
+        let items = premade.items.compactMap { item in
+            resolveExerciseID(for: item, creating: &created).map {
+                PresetItem(exerciseId: $0, targetSets: item.sets)
+            }
+        }
+        return (WorkoutPreset(name: premade.name, symbolName: premade.symbolName, items: items),
+                exercises + created)
+    }
+
     func deletePresets(at offsets: IndexSet) {
         presets.remove(atOffsets: offsets)
     }
@@ -2263,6 +2312,167 @@ final class AppStore: ObservableObject {
                 }
             }
         )
+    }
+
+    // MARK: - Training splits
+
+    // CLAUDE  Date 12/17/2026
+    // The split the planner and Progress compare against, or nil when none is active (or the
+    // pointer is stale). Never crashes on a missing split: callers treat nil as "no split".
+    var activeSplit: TrainingSplit? {
+        guard let activeSplitID else { return nil }
+        return splits.first { $0.id == activeSplitID }
+    }
+
+    // CLAUDE  Date 12/17/2026
+    // Writes the list and the active pointer as one file. Both @Published properties call this
+    // from their didSet, so a change to either is saved; the file is small, so the occasional
+    // double write when both change together (deleteSplit) is not worth a batching flag.
+    private func saveSplits() {
+        persistence.save(StoredSplits(splits: splits, activeSplitID: activeSplitID), to: Self.splitsFile)
+    }
+
+    /// Adds a split (cycle cut to 14 days, blank name replaced) and, by default, makes it the
+    /// active one, which is what the builder's Save does. Old splits stay in the list.
+    @discardableResult
+    func addSplit(_ split: TrainingSplit, activate: Bool = true) -> TrainingSplit {
+        let stored = split.normalized
+        splits.append(stored)
+        if activate { activeSplitID = stored.id }
+        return stored
+    }
+
+    /// Replaces the stored split with the same id (normalized). Unknown ids are ignored.
+    func updateSplit(_ split: TrainingSplit) {
+        guard let index = splits.firstIndex(where: { $0.id == split.id }) else { return }
+        splits[index] = split.normalized
+    }
+
+    /// Removes a split. If it was the active one, nothing is active afterwards (the user picks).
+    func deleteSplit(id: UUID) {
+        splits.removeAll { $0.id == id }
+        if activeSplitID == id { activeSplitID = nil }
+    }
+
+    /// "Changing splits" is making another one active. nil clears it; an id that isn't in the
+    /// list is ignored rather than stored.
+    func setActiveSplit(id: UUID?) {
+        guard id == nil || splits.contains(where: { $0.id == id }) else { return }
+        activeSplitID = id
+    }
+
+    /// A two-way binding to one split for the cycle editor, mirroring `presetBinding(for:)`. Edits save live.
+    func splitBinding(for id: UUID) -> Binding<TrainingSplit>? {
+        guard splits.contains(where: { $0.id == id }) else { return nil }
+        return Binding(
+            get: { self.splits.first(where: { $0.id == id }) ?? TrainingSplit(id: id) },
+            set: { newValue in
+                // Only the cycle length is enforced here. The name is stored as typed: trimming it
+                // on every keystroke would eat the space after each word. `displayName` covers
+                // a blank one when it is shown.
+                if let index = self.splits.firstIndex(where: { $0.id == id }) {
+                    var edited = newValue
+                    edited.days = Array(edited.days.prefix(TrainingSplit.dayRange.upperBound))
+                    edited.keepPosition(from: self.splits[index])
+                    self.splits[index] = edited
+                }
+            }
+        )
+    }
+
+    // MARK: What's next in the split
+
+    // CLAUDE  Date 12/23/2026
+    // A workout for a day of the active split, tagged with that day so finishing it moves the split
+    // on. nil for a rest day or a day whose preset was deleted. Not added to the store: the
+    // caller starts it like any other workout.
+    func workout(for day: SplitDay) -> Workout? {
+        guard let preset = day.preset(in: presets) else { return nil }
+        var workout = workout(from: preset)
+        workout.splitDayID = day.id
+        return workout
+    }
+
+    func skipNextSplitDay(now: Date = Date()) {
+        updateActiveSplit { $0.skipNextDay(now: now) }
+    }
+
+    func setNextSplitDay(id: UUID, now: Date = Date()) {
+        updateActiveSplit { $0.setNextDay(id: id, on: now) }
+    }
+
+    private func updateActiveSplit(_ change: (inout TrainingSplit) -> Void) {
+        guard let index = splits.firstIndex(where: { $0.id == activeSplitID }) else { return }
+        var split = splits[index]
+        change(&split)
+        if split != splits[index] { splits[index] = split }
+    }
+
+    // CLAUDE  Date 12/23/2026
+    // Called when a workout is finished with credited sets. One started from "Next" moves its own
+    // split on. One started another way (the preset menu) still counts when it is the workout the
+    // active split was waiting for. Dated by when it started, so a session that runs past midnight
+    // still leaves the following day as the next slot.
+    private func advanceSplit(after workout: Workout) {
+        if let dayID = workout.splitDayID,
+           let index = splits.firstIndex(where: { $0.days.contains { $0.id == dayID } }) {
+            splits[index].completeDay(id: dayID, on: workout.startedAt)
+        } else if let presetID = workout.presetID,
+                  let day = activeSplit?.upcomingWorkoutDay(now: workout.startedAt), day.presetId == presetID {
+            updateActiveSplit { $0.completeDay(id: day.id, on: workout.startedAt) }
+        }
+    }
+
+    /// Every split with a day on this preset. The preset delete confirmation uses it to say
+    /// which splits will show "Missing workout" afterwards.
+    func splits(using presetID: UUID) -> [TrainingSplit] {
+        splits.filter { $0.uses(presetID: presetID) }
+    }
+
+    /// Planned weekly frequency of every zone for a split, from the presets and lifts as they
+    /// are now. A day whose preset was deleted counts as rest.
+    func plannedFrequency(of split: TrainingSplit) -> [MuscleZone: Double] {
+        MuscleZoneScoring.plannedFrequency(cycle: split.resolvedCycle(presets: presets),
+                                           exercises: exercises)
+    }
+
+    // CLAUDE  Date 12/17/2026
+    // Builds the split a premade one describes WITHOUT saving it, installing any premade workout
+    // the library lacks (a preset already installed from the same slug, or one with identical
+    // content, is reused rather than duplicated). The builder opens this in the cycle editor and
+    // saves it with addSplit; cancelling leaves only the installed presets behind, which are
+    // ordinary library workouts. Side effect: installPremade also earns the First Step badge.
+    func draftSplit(from premade: PremadeSplit) -> TrainingSplit {
+        var presetForSlug: [String: UUID] = [:]
+        let days: [SplitDay] = premade.days.map { slug in
+            guard let slug else { return SplitDay() }
+            if presetForSlug[slug] == nil, let id = presetID(forPremadeWorkout: slug) {
+                presetForSlug[slug] = id
+            }
+            // An unknown slug (a catalog typo, asserted in debug) becomes a rest day so the
+            // cycle keeps its length.
+            return SplitDay(presetId: presetForSlug[slug])
+        }
+        return TrainingSplit(name: premade.name, days: days, premadeID: premade.id)
+    }
+
+    /// Installs a premade split in one step: `draftSplit` then `addSplit`.
+    @discardableResult
+    func installPremadeSplit(_ premade: PremadeSplit, activate: Bool = true) -> TrainingSplit {
+        addSplit(draftSplit(from: premade), activate: activate)
+    }
+
+    private func presetID(forPremadeWorkout slug: String) -> UUID? {
+        guard let workout = PremadeWorkouts.all.first(where: { $0.id == slug }) else {
+            assertionFailure("Premade split references unknown premade workout \"\(slug)\".")
+            return nil
+        }
+        if let installed = presets.first(where: { $0.premadeID == slug }) { return installed.id }
+        if let preview = premadePresetPreview(workout, name: workout.name, symbolName: workout.symbolName),
+           let twin = duplicatePreset(of: preview) {
+            return twin.id
+        }
+        return installPremade(workout, name: workout.name, symbolName: workout.symbolName).id
     }
 
     // MARK: - Adaptive presets
@@ -2584,8 +2794,8 @@ extension AppStore {
         Exercise(name: "Cable Kickback", region: .legs, category: "Glutes", isUnilateral: true, primaryMover: "Gluteus Maximus", quality: .optimal, equipmentType: .cable),
 
         // Claude  Date 09/06/2026
-        // Two new sub-groups. "Adductors"/"Abductors" were already canonical primary
-        // movers in Exercise.commonPrimaryMovers but had no lift using them; the two
+        // Two new sub-groups. "Adductors"/"Abductors" were already known primary
+        // movers (Exercise.moverTargets) but had no lift using them; the two
         // machines fill that gap. `category` is free text, so no enum change is needed.
         // MARK: Legs — Adductors
         Exercise(name: "Hip Adductor", region: .legs, category: "Adductors", primaryMover: "Adductors", quality: .optimal, equipmentType: .machine, loadStyle: .pinStack),

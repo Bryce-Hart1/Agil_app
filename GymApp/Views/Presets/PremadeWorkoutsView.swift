@@ -125,6 +125,10 @@ struct PremadeWorkoutDetailView: View {
                 IconGrid(selected: $symbolName, accent: theme.current.accent)
             }
 
+            // CLAUDE  Date 12/22/2026
+            // What the template hits, before it's added. Resolved without saving anything.
+            WorkoutMusclesSection(preset: musclePreview.preset, exercises: musclePreview.exercises)
+
             Section("Exercises (\(premade.items.count))") {
                 // Keyed by position, not name: a template is allowed to repeat a lift
                 // (e.g. a second, lighter back-off block), which duplicate ids would break.
@@ -192,6 +196,10 @@ struct PremadeWorkoutDetailView: View {
             let existingName = existing.name.isEmpty ? "Untitled Preset" : existing.name
             Text("“\(existingName)” is already identical to this. Give this one a different name if you want a second copy.")
         }
+    }
+
+    private var musclePreview: (preset: WorkoutPreset, exercises: [Exercise]) {
+        store.premadeMusclePreview(premade)
     }
 
     // Claude  Date 08/25/2026

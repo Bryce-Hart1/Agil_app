@@ -29,6 +29,9 @@ struct PresetsListView: View {
     // editor, without taking the back gesture away from that screen.
     @State private var openPresetID: UUID?
     @State private var duplicateAfterEdit: DuplicateAfterEdit?
+    // CLAUDE  Date 12/17/2026
+    // Drives the split builder sheet raised from the My Split section.
+    @State private var showingSplitBuilder = false
 
     // The preset just edited and the one it now matches. Two ids would do, but holding
     // the existing preset keeps its name in the message even if it's edited later.
@@ -40,46 +43,53 @@ struct PresetsListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                if store.presets.isEmpty {
-                    // Claude  Date 07/25/2026 last changed: 07/25/2026 by: Claude
-                    // The empty state now offers a way out instead of just describing
-                    // one: browse the shipped templates, or build a blank preset from
-                    // the + menu. (Was a lone line of explanatory text.)
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("No presets yet. Start from a premade workout, or tap + to build a reusable template of your own.")
-                            .foregroundStyle(.secondary)
-                            .supportingTextFont()
-                        NavigationLink {
-                            PremadeWorkoutsView()
-                        } label: {
-                            Label("Browse Premade Workouts", systemImage: "square.stack")
-                                .fontWeight(.semibold)
+                // CLAUDE  Date 12/17/2026
+                // The split planner's entry point sits above the presets it is built from.
+                MySplitSection(onSetUp: { showingSplitBuilder = true })
+                Section {
+                    if store.presets.isEmpty {
+                        // Claude  Date 07/25/2026 last changed: 07/25/2026 by: Claude
+                        // The empty state now offers a way out instead of just describing
+                        // one: browse the shipped templates, or build a blank preset from
+                        // the + menu. (Was a lone line of explanatory text.)
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("No presets yet. Start from a premade workout, or tap + to build a reusable template of your own.")
+                                .foregroundStyle(.secondary)
+                                .supportingTextFont()
+                            NavigationLink {
+                                PremadeWorkoutsView()
+                            } label: {
+                                Label("Browse Premade Workouts", systemImage: "square.stack")
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    } else {
+                        ForEach(store.presets) { preset in
+                            NavigationLink(value: preset.id) {
+                                PresetRow(preset: preset, accent: theme.current.accent)
+                            }
+                            // Claude  Date 07/13/2026
+                            // Swipe left to Edit (opens the preset editor, same as tapping) or
+                            // Delete. Explicit swipeActions replace the old .onDelete so both
+                            // live on the same trailing swipe; Delete stays the full-swipe action.
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    pendingDelete = preset
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                                Button {
+                                    path.append(preset.id)
+                                } label: {
+                                    Label("Edit", systemImage: "pencil")
+                                }
+                                .tint(theme.current.accent)
+                            }
                         }
                     }
-                    .padding(.vertical, 4)
-                } else {
-                    ForEach(store.presets) { preset in
-                        NavigationLink(value: preset.id) {
-                            PresetRow(preset: preset, accent: theme.current.accent)
-                        }
-                        // Claude  Date 07/13/2026
-                        // Swipe left to Edit (opens the preset editor, same as tapping) or
-                        // Delete. Explicit swipeActions replace the old .onDelete so both
-                        // live on the same trailing swipe; Delete stays the full-swipe action.
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) {
-                                pendingDelete = preset
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                            Button {
-                                path.append(preset.id)
-                            } label: {
-                                Label("Edit", systemImage: "pencil")
-                            }
-                            .tint(theme.current.accent)
-                        }
-                    }
+                } header: {
+                    Text("Presets")
                 }
             }
             .navigationTitle("Presets")
@@ -107,6 +117,11 @@ struct PresetsListView: View {
                     PremadeWorkoutsView(isModal: true)
                 }
             }
+            // CLAUDE  Date 12/17/2026
+            // The new-split flow (start from, cycle editor), from the My Split section.
+            .sheet(isPresented: $showingSplitBuilder) {
+                SplitBuilderFlow()
+            }
             // Claude  Date 08/25/2026
             // Delete confirmation. `presenting` keeps the preset's name in the message
             // so there's no doubt which row the swipe caught, and the destructive role
@@ -118,7 +133,7 @@ struct PresetsListView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { preset in
-                Text("“\(preset.name.isEmpty ? "Untitled Preset" : preset.name)” will be removed. Workouts you've already logged from it are kept. This can't be undone.")
+                Text("“\(preset.name.isEmpty ? "Untitled Preset" : preset.name)” will be removed. Workouts you've already logged from it are kept.\(splitWarning(for: preset)) This can't be undone.")
             }
             // Claude  Date 08/25/2026
             // The blank-preset duplicate. "Open" navigates to the existing one, which is
@@ -209,6 +224,15 @@ struct PresetsListView: View {
     // `.alert(_:isPresented:presenting:)` needs a Bool binding alongside the item it
     // presents; these bridge the optional state to one, and clear it on dismiss so the
     // same row can be swiped again.
+    // CLAUDE  Date 12/17/2026
+    // A split day that uses a deleted preset is kept and reads "Missing workout" (it counts as
+    // rest), so the confirmation says which splits that will touch. Empty when none use it.
+    private func splitWarning(for preset: WorkoutPreset) -> String {
+        let names = store.splits(using: preset.id).map { "“\($0.displayName)”" }
+        guard !names.isEmpty else { return "" }
+        return " It is used by \(names.joined(separator: ", ")); those days will show Missing workout."
+    }
+
     private var deleteConfirmationBinding: Binding<Bool> {
         Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })
     }

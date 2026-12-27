@@ -39,6 +39,7 @@ struct MonthlyRecapCard: View {
             totalsStrip.reveal(shown, delay: 0.05)
             bestSessionTile.reveal(shown, delay: 0.12)
             recordsRow.reveal(shown, delay: 0.18)
+            muscleSection.reveal(shown, delay: 0.21)
             regionSection
             strengthSection.reveal(shown, delay: 0.32)
             footer.reveal(shown, delay: 0.38)
@@ -239,6 +240,41 @@ struct MonthlyRecapCard: View {
     private var recordCountText: String {
         let count = recap.personalRecords.count
         return count == 1 ? "1 personal record" : "\(count) personal records"
+    }
+
+    // MARK: - Muscles trained
+
+    // CLAUDE  Date 12/22/2026
+    // The range's average week on a small front/back map. Follows the page's time range, unlike the
+    // Muscle map card (always 7 days or 4 weeks), which is where tapping and the per-muscle list
+    // live. Hidden when no counted set is in range (cardio only, or lifts with no mapping).
+    @ViewBuilder
+    private var muscleSection: some View {
+        if recap.hasZoneData {
+            let onTarget = SplitAnalysis.onTargetCount(recap.zoneFrequencies)
+            let average = "Average week over the last \(recap.zoneWeeks) week\(recap.zoneWeeks == 1 ? "" : "s")"
+            VStack(alignment: .leading, spacing: 7) {
+                sectionLabel("Muscles trained")
+                HStack(alignment: .center, spacing: 14) {
+                    BodyMapPair(values: recap.zoneFrequencies, height: 150,
+                                accessibilityLabel: "Body map of how often each muscle was trained")
+                    VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("\(onTarget) of \(MuscleZone.allCases.count)")
+                                .font(.title3.weight(.bold))
+                            Text("muscles at \(Int(MuscleZoneScoring.targetFrequency))x a week or more")
+                                .font(.caption)
+                            Text(average)
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityElement(children: .combine)
+                        BodyMapLegendColumn { $0.title }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
     }
 
     // MARK: - Body-part frequency
@@ -495,4 +531,5 @@ private extension View {
         }
         .padding(16)
     }
+    .environmentObject(ThemeManager())
 }

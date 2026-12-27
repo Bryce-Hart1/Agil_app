@@ -388,60 +388,6 @@ extension Exercise {
     }
 }
 
-// MARK: - Primary movers
-
-extension Exercise {
-    // Claude  Date 06/16/2026
-    // The canonical set of primary movers the app uses (every one appears in the
-    // seed library, plus a few common extras). The exercise editor offers these as
-    // autocomplete and snaps a typed name to the canonical spelling, so custom lifts
-    // reuse consistent muscle names instead of free-typed variants/typos. Not a full
-    // anatomy list — just the movers worth grouping/labeling by.
-    static let commonPrimaryMovers: [String] = [
-        "Quadriceps",
-        "Hamstrings",
-        "Gluteus Maximus",
-        "Adductors",
-        "Abductors",
-        "Gastrocnemius",
-        "Soleus",
-        "Pectorals",
-        "Pectorals (Upper)",
-        "Pectorals (Lower)",
-        "Latissimus Dorsi",
-        "Mid-Back",
-        "Rhomboids / Mid Traps",
-        "Upper Trapezius",
-        "Spinal Erectors",
-        "Lateral Deltoid",
-        "Anterior / Lateral Deltoid",
-        "Posterior Deltoid",
-        "Biceps Brachii",
-        "Brachialis / Brachioradialis",
-        "Triceps",
-        "Triceps (Long Head)",
-        "Triceps (Lateral Head)",
-        "Wrist Flexors",
-        "Wrist Extensors",
-        "Grip / Forearms",
-        "Rectus Abdominis",
-        "Rectus Abdominis (Lower)",
-        "Obliques",
-        "Transverse Abdominis",
-        "Serratus Anterior",
-    ]
-
-    // Claude  Date 06/16/2026
-    // Snap a typed mover to the canonical spelling when it matches one case-
-    // insensitively (e.g. "quadriceps" → "Quadriceps"); otherwise return it as-is
-    // (trimmed) so genuinely new movers are still allowed. Empty stays empty.
-    static func normalizedPrimaryMover(_ input: String) -> String {
-        let trimmed = input.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return "" }
-        return commonPrimaryMovers.first { $0.caseInsensitiveCompare(trimmed) == .orderedSame } ?? trimmed
-    }
-}
-
 // MARK: - Brands
 
 extension Exercise {
@@ -477,7 +423,6 @@ extension Exercise {
     // insensitively ("hammer strength" → "Hammer Strength"), so one machine brand never
     // splits into two entries you have to scroll past. A genuinely new brand is
     // title-cased instead, so it enters the library well-formed. Empty stays empty.
-    // Mirrors normalizedPrimaryMover, with the library standing in for the canon list.
     static func normalizedBrand(_ input: String, in library: [Exercise]) -> String {
         let trimmed = input.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return "" }
@@ -511,14 +456,21 @@ extension Exercise {
     // CLAUDE  Date 12/17/2026
     // The zones this lift works and how much, first match wins:
     //   1. customTargets (the user's own mapping; non-nil wins even when empty)
-    //   2. the compiled-in seed-lift catalog, keyed by lowercased name (added by T2, goes here)
+    //   2. the compiled-in seed-lift catalog, keyed by lowercased name (ExerciseTargeting)
     //   3. derived from primaryMover, 4. derived from category, 5. empty = "Not mapped"
     // Display-only: the split analysis reads it at view time, so editing a mapping repaints
     // past weeks too.
     var resolvedTargets: [ZoneTarget] {
         if let custom = customTargets { return custom }
+        if let entry = catalogEntry { return entry.targets }
         return Exercise.derivedTargets(primaryMover: primaryMover, category: category)
     }
+
+    // CLAUDE  Date 12/17/2026
+    // The seed-catalog entry (evidence level, studies, note) for this lift's name, or nil for a
+    // custom lift. Set even when customTargets overrides it, so the editor can still show what
+    // Agil's own mapping is and offer "Reset to Agil's mapping".
+    var catalogEntry: TargetingEntry? { ExerciseTargeting.entry(forName: name) }
 
     // CLAUDE  Date 12/17/2026
     // Steps 3 and 4 of the resolution order, without the user's or the catalog's mapping. The
@@ -532,10 +484,10 @@ extension Exercise {
     }
 
     // CLAUDE  Date 12/17/2026
-    // One row per `commonPrimaryMovers` entry. Each mover maps to the zone it names; a mover
+    // One row per primary mover Agil uses. Each mover maps to the zone it names; a mover
     // that spans several zones (generic Pectorals, Triceps) gets a primary plus a secondary
-    // sibling, following the seed-lift draft in section 4.3. Typos snap to these spellings in
-    // the editor, so a custom mover that matches none of them falls through to the category.
+    // sibling, following the seed-lift draft in section 4.3. A mover typed in
+    // before 12/23/2026 that matches none of them falls through to the category.
     static let moverTargets: [String: [ZoneTarget]] = [
         "Quadriceps":                    [.primary(.quadsVasti), .tertiary(.quadsRectusFemoris)],
         "Hamstrings":                    [.primary(.hamstrings)],
@@ -594,7 +546,7 @@ extension Exercise {
         "Serratus":   [.primary(.serratus)],
     ]
 
-    // Lowercased copies of the two tables, so a lookup ignores case like normalizedPrimaryMover.
+    // Lowercased copies of the two tables, so a lookup ignores case.
     private static let moverTargetsByName: [String: [ZoneTarget]] =
         Dictionary(uniqueKeysWithValues: moverTargets.map { ($0.key.lowercased(), $0.value) })
     private static let categoryTargetsByName: [String: [ZoneTarget]] =

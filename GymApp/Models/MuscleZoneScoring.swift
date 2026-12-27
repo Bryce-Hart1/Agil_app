@@ -19,11 +19,18 @@ enum FrequencyBand: Hashable {
 // CLAUDE  Date 12/17/2026
 // The two windows Progress can show actual frequency over: the last 7 days, or the average
 // week across the last 28 days (sum over 28 days, divided by 4).
-enum FrequencyWindow: Hashable {
+// (Last changed 12/17/2026: String-backed so the Progress card's choice can live in @AppStorage.)
+enum FrequencyWindow: String, Hashable, CaseIterable {
     case lastWeek, fourWeekAverage
 
     var days: Int { self == .lastWeek ? 7 : 28 }
     var weeks: Double { self == .lastWeek ? 1 : 4 }
+
+    /// The toggle label and the caption under a frequency.
+    var title: String { self == .lastWeek ? "Last 7 days" : "4-week average" }
+
+    /// "in the last 7 days" / "in the last 4 weeks", for sentences.
+    var phrase: String { self == .lastWeek ? "in the last 7 days" : "in the last 4 weeks" }
 }
 
 // CLAUDE  Date 12/17/2026
@@ -124,22 +131,56 @@ enum MuscleZoneScoring {
         guard let first = calendar.date(byAdding: .day, value: -(window.days - 1), to: today) else {
             return totals
         }
-        let library = libraryByID(from: exercises)
-
-        var stimulusByDay: [Date: [MuscleZone: Double]] = [:]
-        for workout in workouts {
-            let day = calendar.startOfDay(for: workout.date)
-            guard day >= first, day <= today else { continue }
-            for (zone, value) in actualStimulus(of: workout, library: library) {
-                stimulusByDay[day, default: [:]][zone, default: 0] += value
-            }
-        }
-        for stimulus in stimulusByDay.values {
+        let byDay = stimulusByDay(workouts: workouts, exercises: exercises, through: today, calendar: calendar)
+        for (day, stimulus) in byDay where day >= first {
             for (zone, credit) in dayCredits(from: stimulus) {
                 totals[zone, default: 0] += credit
             }
         }
         return totals.mapValues { $0 / window.weeks }
+    }
+
+    // CLAUDE  Date 12/22/2026
+    // The average training week over a longer range (`days`, nil = all time), for the recap card.
+    // Uses whole weeks ending today, so a steady twice-a-week habit reads exactly 2.0, and starts
+    // no earlier than the first logged training so months before it don't dilute the average. Never
+    // under 4 weeks unless `days` is: at 30 days this equals the Muscle map's 4-week average.
+    static func averageWeek(workouts: [Workout], exercises: [Exercise], days: Int?,
+                            now: Date = Date(),
+                            calendar: Calendar = .current) -> (frequencies: [MuscleZone: Double], weeks: Int) {
+        var totals = zeroFrequencies()
+        let today = calendar.startOfDay(for: now)
+        let byDay = stimulusByDay(workouts: workouts, exercises: exercises, through: today, calendar: calendar)
+        let history = byDay.keys.min()
+            .flatMap { calendar.dateComponents([.day], from: $0, to: today).day }
+            .map { $0 + 1 } ?? 0
+        var weeks = max(FrequencyWindow.fourWeekAverage.days / daysPerWeek, history / daysPerWeek)
+        if let days { weeks = max(1, min(weeks, days / daysPerWeek)) }
+        guard let first = calendar.date(byAdding: .day, value: -(weeks * daysPerWeek - 1), to: today) else {
+            return (totals, weeks)
+        }
+        for (day, stimulus) in byDay where day >= first {
+            for (zone, credit) in dayCredits(from: stimulus) {
+                totals[zone, default: 0] += credit
+            }
+        }
+        return (totals.mapValues { $0 / Double(weeks) }, weeks)
+    }
+
+    /// Weighted sets per zone for each calendar day with counted sets, up to `today`. Workouts on
+    /// the same day are merged here, before any day's credit is capped.
+    private static func stimulusByDay(workouts: [Workout], exercises: [Exercise], through today: Date,
+                                      calendar: Calendar) -> [Date: [MuscleZone: Double]] {
+        let library = libraryByID(from: exercises)
+        var result: [Date: [MuscleZone: Double]] = [:]
+        for workout in workouts {
+            let day = calendar.startOfDay(for: workout.date)
+            guard day <= today else { continue }
+            for (zone, value) in actualStimulus(of: workout, library: library) {
+                result[day, default: [:]][zone, default: 0] += value
+            }
+        }
+        return result
     }
 
     // MARK: Bands and flags
@@ -166,12 +207,16 @@ enum MuscleZoneScoring {
 
     /// The flag line for a zone, or nil when it is on target. States the number and the
     /// target only, never what to add (D5).
-    static func flagText(zone: MuscleZone, frequency: Double) -> String? {
+    // CLAUDE  Date 12/17/2026
+    // `notTrainedText` defaults to the split planner's copy (section 3.4). Progress passes its own
+    // ("Not trained in the last 7 days") since a logged zero is not about a split.
+    static func flagText(zone: MuscleZone, frequency: Double,
+                         notTrainedText: String = "Not trained in this split") -> String? {
         switch band(forFrequency: frequency) {
         case .onTarget:
             return nil
         case .notTrained:
-            return "Not trained in this split"
+            return notTrainedText
         case .low, .close:
             return "\(zone.title): \(frequencyText(frequency)) per week. Research supports at least 2x."
         }

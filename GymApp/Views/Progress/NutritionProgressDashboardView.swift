@@ -105,7 +105,7 @@ struct NutritionProgressSections: View {
                                    color: theme.current.accent)
             }
         case .workoutActivity, .recap, .summary, .oneRepMax,
-                .frequency, .muscleGroups, .personalRecords:
+                .frequency, .muscleGroups, .muscleMap, .personalRecords:
             EmptyView()
         }
     }
