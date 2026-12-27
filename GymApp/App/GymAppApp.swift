@@ -35,6 +35,9 @@ struct GymAppApp: App {
     var body: some Scene {
         WindowGroup {
             RootTabView()
+                // CLAUDE  Date 12/27/2026
+                // Settings > Appearance > Reduce animations, resolved once for the whole app.
+                .resolvesReduceMotion()
                 .environmentObject(store)
                 // Claude  Date 09/03/2026
                 // Notification deep links. A singleton because AppDelegate writes to it

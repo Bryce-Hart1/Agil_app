@@ -3,7 +3,7 @@ import SwiftUI
 // CLAUDE  Date 12/23/2026
 // One muscle on one line: "Upper chest    0.0x per week" on a bar filled with the same color the
 // map uses for it, so the list doubles as a legend. Shared by the Progress card and the split
-// planner. The flag sentence is spoken by VoiceOver and shown in the sheet a tap opens.
+// planner. The flag sentence is spoken by VoiceOver and shown in the details a tap opens.
 struct ZoneFrequencyRow: View {
     let zone: MuscleZone
     let frequency: Double

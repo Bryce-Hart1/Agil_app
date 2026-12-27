@@ -23,6 +23,7 @@ struct BadgeView: View {
     var ringed: Bool = true
 
     @State private var sweep = false
+    @Environment(\.reduceMotion) private var reduceMotion
 
     private var tint: Color { unlocked ? tier.color : Color.gray.opacity(0.5) }
 
@@ -121,7 +122,7 @@ struct BadgeView: View {
 
             glyphLayer
 
-            if unlocked && glimmer {
+            if unlocked && glimmer && !reduceMotion {
                 shine
             }
 
@@ -135,13 +136,19 @@ struct BadgeView: View {
         .shadow(color: unlocked ? tier.color.opacity(0.55) : .clear,
                 radius: unlocked ? size * 0.14 : 0)
         .opacity(unlocked ? 1 : 0.6)
-        .onAppear {
-            guard unlocked, glimmer else { return }
-            withAnimation(.easeInOut(duration: 1.6)
-                .repeatForever(autoreverses: false)
-                .delay(Double.random(in: 0...2.0))) {
-                sweep = true
-            }
+        .onAppear { updateSweep(reduced: reduceMotion) }
+        .onChange(of: reduceMotion) { updateSweep(reduced: $0) }
+    }
+
+    // CLAUDE  Date 12/27/2026
+    // Starts the shine loop, or rewinds it when animations are reduced so it can start again
+    // later. Badges stay alive under Settings, so the setting can flip while one is showing.
+    private func updateSweep(reduced: Bool) {
+        guard unlocked, glimmer, !reduced else { sweep = false; return }
+        withAnimation(.easeInOut(duration: 1.6)
+            .repeatForever(autoreverses: false)
+            .delay(Double.random(in: 0...2.0))) {
+            sweep = true
         }
     }
 
@@ -279,6 +286,7 @@ struct GemFacetOverlay: View {
 struct SparkleField: View {
     let extent: CGFloat
     var color: Color = .white
+    @Environment(\.reduceMotion) private var reduceMotion
 
     // Fixed relative spots (x, y as fractions of extent from center) + size + delay.
     private let spots: [(x: CGFloat, y: CGFloat, s: CGFloat, delay: Double)] = [
@@ -296,6 +304,8 @@ struct SparkleField: View {
                     .offset(x: extent * p.x, y: extent * p.y)
             }
         }
+        // CLAUDE  Date 12/27/2026: fresh stars when the setting flips, which ends the old loops.
+        .id(reduceMotion)
         .allowsHitTesting(false)
     }
 }
@@ -305,15 +315,18 @@ private struct Twinkle: View {
     let size: CGFloat
     let delay: Double
     @State private var on = false
+    // CLAUDE  Date 12/27/2026: reduced animations hold each star steady at a soft brightness.
+    @Environment(\.reduceMotion) private var reduceMotion
 
     var body: some View {
         Image(systemName: "sparkle")
             .font(.system(size: size))
             .foregroundStyle(color)
-            .opacity(on ? 0.95 : 0.1)
-            .scaleEffect(on ? 1 : 0.4)
+            .opacity(reduceMotion ? 0.75 : (on ? 0.95 : 0.1))
+            .scaleEffect(reduceMotion ? 0.85 : (on ? 1 : 0.4))
             .shadow(color: color.opacity(0.6), radius: size * 0.2)
             .onAppear {
+                guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.95)
                     .repeatForever(autoreverses: true)
                     .delay(delay)) { on = true }

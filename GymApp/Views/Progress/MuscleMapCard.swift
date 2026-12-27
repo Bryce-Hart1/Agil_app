@@ -4,8 +4,8 @@ import SwiftUI
 // Progress's "Muscle map" card (science_based_programming.md 8.2): the body map colored by how
 // often each muscle was ACTUALLY trained, a Last 7 days / 4-week average toggle, and the zones
 // worst first. With an active split each row also shows the plan ("1.3x of 2.0x").
-// Tapping a zone opens the shared zone detail sheet with the days and lifts behind the number and
-// the strength trend. The card hides itself when the last 28 days hold no completed strength set,
+// Tap an area to zoom in and list its muscles, then a muscle for the days and lifts behind the
+// number and the strength trend, all inside the card. The card hides itself when the last 28 days hold no completed strength set,
 // and it ignores the page's time-range chip because frequency is defined over 7 or 28 days.
 // Flags only (D5): numbers and the 2x target, never a lift to add. Display only, nothing is logged.
 struct MuscleMapCard: View {
@@ -14,7 +14,6 @@ struct MuscleMapCard: View {
 
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var theme: ThemeManager
-    @State private var face: BodyFace = .front
     @State private var showsAllZones = false
 
     /// Rows shown before "Show all muscles", the lowest frequencies first.
@@ -33,8 +32,10 @@ struct MuscleMapCard: View {
                                                        exercises: store.exercises, window: window)
         let split = store.activeSplit
         let planned = split.map { store.plannedFrequency(of: $0) }
-        let ranked = SplitAnalysis.worstFirst(actual)
-        let shown = showsAllZones ? ranked : Array(ranked.prefix(Self.collapsedZoneCount))
+        let focus = presentation.focus
+        let ranked = SplitAnalysis.worstFirst(actual, zones: focus.region?.zones(on: focus.face) ?? MuscleZone.allCases)
+        let showsAll = showsAllZones || focus.region != nil
+        let shown = showsAll ? ranked : Array(ranked.prefix(Self.collapsedZoneCount))
         let unmapped = MuscleProgress.unmappedLoggedLifts(workouts: store.workouts,
                                                           exercises: store.exercises, window: window)
         Section {
@@ -46,50 +47,58 @@ struct MuscleMapCard: View {
             .listRowSeparator(.hidden)
 
             VStack(alignment: .leading, spacing: 10) {
-                BodyMapView(values: actual, face: $face, selected: selectedZone, maxMapHeight: 340)
-                Text("\(window.title): \(SplitAnalysis.summary(actual))")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .supportingTextFont()
-                if let split {
+                BodyMapView(values: actual, focus: $presentation.focus)
+                if focus.region == nil {
+                    Text("\(window.title): \(SplitAnalysis.summary(actual))")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .supportingTextFont()
+                } else if focus.zone == nil {
+                    BodyRegionSummary(focus: focus, frequencies: actual)
+                }
+                if let split, focus.zone == nil {
                     Text("Each muscle shows logged of planned, per week. Planned comes from \(split.displayName).")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .supportingTextFont()
                 }
             }
+            .id(BodyMapAnchor.id)
 
-            ForEach(shown, id: \.zone) { entry in
-                ZoneFrequencyRow(zone: entry.zone, frequency: entry.frequency,
-                                 planned: planned.map { $0[entry.zone] ?? 0 },
-                                 notTrainedText: "Not trained \(window.phrase)") {
-                    presentation.zone = entry.zone
+            if let zone = focus.zone {
+                zoneDetail(for: zone, actual: actual[zone] ?? 0, planned: planned.map { $0[zone] ?? 0 },
+                           splitName: split?.displayName)
+            } else {
+                ForEach(shown, id: \.zone) { entry in
+                    ZoneFrequencyRow(zone: entry.zone, frequency: entry.frequency,
+                                     planned: planned.map { $0[entry.zone] ?? 0 },
+                                     notTrainedText: "Not trained \(window.phrase)") {
+                        presentation.openFromList(entry.zone)
+                    }
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
                 }
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
             }
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { showsAllZones.toggle() }
-            } label: {
-                Text(showsAllZones ? "Show Fewer" : "Show All \(ranked.count) Muscles")
-                    .font(.subheadline)
+            if focus.region == nil {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { showsAllZones.toggle() }
+                } label: {
+                    Text(showsAllZones ? "Show Fewer" : "Show All \(ranked.count) Muscles")
+                        .font(.subheadline)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(theme.current.accent)
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(theme.current.accent)
 
-            if !unmapped.isEmpty {
+            if focus.region == nil, !unmapped.isEmpty {
                 unmappedRows(unmapped)
             }
         } header: {
             Text("Muscle map")
         } footer: {
-            Text("Tap a muscle for the days and lifts behind it. A muscle counts as trained on a day once it gets about 2 weighted sets. This card follows the window above, not the time range at the top of the page.")
+            Text("Tap an area, then a muscle, for the days and lifts behind it. A muscle counts as trained on a day once it gets about 2 weighted sets. This card follows the window above, not the time range at the top of the page.")
                 .supportingTextFont()
         }
-    }
-
-    private var selectedZone: Binding<MuscleZone?> {
-        Binding(get: { presentation.zone }, set: { presentation.zone = $0 })
     }
 
     // MARK: Unmapped lifts
@@ -121,50 +130,32 @@ struct MuscleMapCard: View {
             .accessibilityHint("Opens the exercise editor")
         }
     }
-}
 
-// MARK: - Sheets
+    // MARK: Muscle details
 
-// CLAUDE  Date 12/17/2026
-// The sheets the card opens, applied by ProgressDashboardView on the List itself (a sheet inside a
-// row that re-renders can be dropped while open; see SplitAnalysisSheets). The zone sheet is the
-// planner's ZoneDetailSheet fed with LOGGED days, plus the plan for the zone when a split is
-// active and its strength trend.
-private struct MuscleMapSheets: ViewModifier {
-    let window: FrequencyWindow
-    @Binding var presentation: SplitAnalysisPresentation
-    @EnvironmentObject private var store: AppStore
-
-    func body(content: Content) -> some View {
-        content
-            .sheet(item: $presentation.zone) { zoneSheet(for: $0) }
-            .sheet(item: $presentation.exercise) { NewExerciseView(editing: $0) }
-    }
-
-    @ViewBuilder private func zoneSheet(for zone: MuscleZone) -> some View {
-        let actual = MuscleZoneScoring.actualFrequency(workouts: store.workouts,
-                                                       exercises: store.exercises, window: window)
-        let split = store.activeSplit
-        let planned = split.map { store.plannedFrequency(of: $0)[zone] ?? 0 }
-        let trends = MuscleProgress.strengthTrends(zone: zone, workouts: store.workouts,
-                                                   exercises: store.exercises)
-        ZoneDetailSheet(
+    // CLAUDE  Date 12/17/2026 last changed: 12/27/2026 by: CLAUDE (inline, was a sheet)
+    // The planner's ZoneDetailContent fed with LOGGED days, plus the plan for the muscle when a
+    // split is active and its strength trend.
+    private func zoneDetail(for zone: MuscleZone, actual: Double, planned: Double?,
+                            splitName: String?) -> some View {
+        ZoneDetailContent(
             zone: zone,
-            frequency: actual[zone] ?? 0,
+            frequency: actual,
             frequencyCaption: window.title,
             days: MuscleProgress.actualBreakdown(zone: zone, workouts: store.workouts,
                                                  exercises: store.exercises, window: window),
             explanation: explanation,
             emptyText: "No sets you logged work this muscle \(window.phrase).",
-            notTrainedText: "Not trained \(window.phrase)") {
-            if let split, let planned {
-                Section {
-                    LabeledContent("Planned in \(split.displayName)",
-                                   value: "\(MuscleZoneScoring.frequencyText(planned)) per week")
-                }
+            notTrainedText: "Not trained \(window.phrase)",
+            onWhy: { presentation.why = $0 }) {
+            if let splitName, let planned {
+                LabeledContent("Planned in \(splitName)",
+                               value: "\(MuscleZoneScoring.frequencyText(planned)) per week")
             }
-            strengthTrendSection(trends)
+            strengthTrend(MuscleProgress.strengthTrends(zone: zone, workouts: store.workouts,
+                                                        exercises: store.exercises))
         }
+        .padding(.vertical, 4)
     }
 
     private var explanation: String {
@@ -177,8 +168,8 @@ private struct MuscleMapSheets: ViewModifier {
     }
 
     /// Per lift where this muscle is the main one and that was logged in both windows.
-    @ViewBuilder private func strengthTrendSection(_ trends: [MuscleProgress.LiftTrend]) -> some View {
-        Section {
+    private func strengthTrend(_ trends: [MuscleProgress.LiftTrend]) -> some View {
+        ZoneDetailBlock(title: "Strength trend") {
             if trends.isEmpty {
                 Text("Not enough sessions yet")
                     .foregroundStyle(.secondary)
@@ -195,18 +186,10 @@ private struct MuscleMapSheets: ViewModifier {
                     .accessibilityElement(children: .combine)
                 }
             }
-        } header: {
-            Text("Strength trend")
-        } footer: {
             Text("Best estimated 1RM in the last 28 days against the 28 days before, for lifts where this is the main muscle and that you logged in both.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
                 .supportingTextFont()
         }
-    }
-}
-
-extension View {
-    func muscleMapSheets(window: FrequencyWindow,
-                         presentation: Binding<SplitAnalysisPresentation>) -> some View {
-        modifier(MuscleMapSheets(window: window, presentation: presentation))
     }
 }

@@ -17,8 +17,8 @@ enum ProgressCustomizationMode: Hashable, CaseIterable {
     var availableWidgets: [ProgressWidgetKind] {
         switch self {
         case .lifting:
-            return [.workoutActivity, .recap, .summary, .oneRepMax,
-                    .frequency, .muscleGroups, .muscleMap, .personalRecords]
+            return [.muscleMap, .workoutActivity, .recap, .summary, .oneRepMax,
+                    .frequency, .muscleGroups, .personalRecords]
         case .nutrition:
             return [.foodActivity, .proteinIntake, .proteinFoods,
                     .carbIntake, .carbFoods, .fatIntake, .fatFoods,
@@ -140,18 +140,22 @@ enum ProgressWidgetKind: String, Identifiable, Equatable {
 }
 
 enum ProgressWidgetLayout {
+    // CLAUDE  Date 12/27/2026
+    // The muscle map always comes first when it is on (Bryce). Done on read, so a layout saved
+    // with it further down moves up without being re-saved. The other cards keep their order.
     static func widgets(from storedValue: String,
                         mode: ProgressCustomizationMode) -> [ProgressWidgetKind] {
         guard storedValue != "none" else { return [] }
         let available = Set(mode.availableWidgets.map(\.rawValue))
         var seen = Set<String>()
-        return storedValue
+        let widgets = storedValue
             .split(separator: ",")
             .compactMap { raw -> ProgressWidgetKind? in
                 let value = String(raw)
                 guard available.contains(value), seen.insert(value).inserted else { return nil }
                 return ProgressWidgetKind(rawValue: value)
             }
+        return widgets.filter { $0 == .muscleMap } + widgets.filter { $0 != .muscleMap }
     }
 
     static func storageValue(for widgets: [ProgressWidgetKind]) -> String {

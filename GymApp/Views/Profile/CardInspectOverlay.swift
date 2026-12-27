@@ -9,7 +9,7 @@ import SwiftUI
 struct CardInspectOverlay: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var theme: ThemeManager
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     let onDismiss: () -> Void
 
     @State private var appear = false

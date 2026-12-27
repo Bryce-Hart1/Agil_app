@@ -69,6 +69,14 @@ struct BodyMapLayout {
     /// Thin filled finger/toe contours, drawn faintly without an additional outline.
     let details: [Path]
     let zones: [Zone]
+    // CLAUDE  Date 12/27/2026
+    // The same parts split by area (one arm, one leg, the torso) for the zoomed-in map: its
+    // muscles, one side only, and the plain parts that belong with them (elbow, hand, knee...).
+    private let regionZones: [BodyRegion: [Zone]]
+    private let regionNeutral: [BodyRegion: [Path]]
+    private let regionDetails: [BodyRegion: [Path]]
+    /// The plain parts no area owns: the outline, head and neck.
+    let sharedNeutral: [Path]
 
     private static let zoneForSlug: [String: MuscleZone] = {
         var table: [String: MuscleZone] = [:]
@@ -83,19 +91,62 @@ struct BodyMapLayout {
         var details: [Path] = []
         var order: [MuscleZone] = []
         var combined: [MuscleZone: Path] = [:]
+        var sided: [BodyRegion: [(zone: MuscleZone, path: Path)]] = [:]
+        var sidedNeutral: [BodyRegion: [Path]] = [:]
+        var sidedDetails: [BodyRegion: [Path]] = [:]
+        var shared: [Path] = []
         for part in parts {
             if let zone = Self.zoneForSlug[part.slug] {
                 if combined[zone] == nil { order.append(zone); combined[zone] = Path() }
                 combined[zone]!.addPath(part.unitPath)
+                let region = BodyRegion.containing(zone, side: part.side)
+                if let index = sided[region]?.firstIndex(where: { $0.zone == zone }) {
+                    sided[region]![index].path.addPath(part.unitPath)
+                } else {
+                    sided[region, default: []].append((zone, part.unitPath))
+                }
             } else if part.slug.hasPrefix("neutral-") && part.slug.hasSuffix("-detail") {
                 details.append(part.unitPath)
+                if let region = BodyRegion.containing(neutralSlug: part.slug, side: part.side) {
+                    sidedDetails[region, default: []].append(part.unitPath)
+                }
             } else {
                 neutral.append(part.unitPath)
+                if let region = BodyRegion.containing(neutralSlug: part.slug, side: part.side) {
+                    sidedNeutral[region, default: []].append(part.unitPath)
+                } else {
+                    shared.append(part.unitPath)
+                }
             }
         }
         self.neutral = neutral
         self.details = details
         self.zones = order.map { Zone(zone: $0, path: combined[$0]!, bounds: combined[$0]!.boundingRect) }
+        self.regionZones = sided.mapValues { list in
+            list.map { Zone(zone: $0.zone, path: $0.path, bounds: $0.path.boundingRect) }
+        }
+        self.regionNeutral = sidedNeutral
+        self.regionDetails = sidedDetails
+        self.sharedNeutral = shared
+    }
+
+    func zones(in region: BodyRegion) -> [Zone] { regionZones[region] ?? [] }
+    func neutral(in region: BodyRegion) -> [Path] { regionNeutral[region] ?? [] }
+    func details(in region: BodyRegion) -> [Path] { regionDetails[region] ?? [] }
+    func draws(_ zone: MuscleZone) -> Bool { zones.contains { $0.zone == zone } }
+
+    /// What the map zooms to: the area's muscles, without the hand or foot, so they come out larger.
+    func focusRect(of region: BodyRegion) -> CGRect? {
+        Self.union(zones(in: region).map(\.bounds))
+    }
+
+    /// Everything that counts as the area for a tap on the whole body, hand and foot included.
+    func frame(of region: BodyRegion) -> CGRect? {
+        Self.union(zones(in: region).map(\.bounds) + neutral(in: region).map(\.boundingRect))
+    }
+
+    private static func union(_ rects: [CGRect]) -> CGRect? {
+        rects.isEmpty ? nil : rects.dropFirst().reduce(rects[0]) { $0.union($1) }
     }
 
     static let front = BodyMapLayout(parts: BodyMapArt.front)

@@ -352,13 +352,15 @@ private struct WaterBarView: View {
     // Grow-in flag, same trick as FocusGoalRow: render 0 on first layout, then
     // animate up to the real fraction.
     @State private var shown = false
+    // CLAUDE  Date 12/27/2026: reduced animations flatten the ripple; the fill still grows.
+    @Environment(\.reduceMotion) private var reduceMotion
 
     private static let wavePeriodSeconds = 2.4
 
     var body: some View {
         GeometryReader { geo in
             let f = shown ? min(max(fraction, 0), 1) : 0
-            let settled = f <= 0 || f >= 1
+            let settled = f <= 0 || f >= 1 || reduceMotion
             ZStack(alignment: .leading) {
                 Capsule().fill(accent.opacity(0.15))
                 TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: settled)) { context in

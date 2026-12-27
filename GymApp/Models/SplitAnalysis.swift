@@ -7,7 +7,6 @@ import Foundation
 // made a zone's frequency, which lifts have no muscle mapping, and the worst-first ordering.
 // Flags only (science_based_programming.md D5): nothing here suggests a lift or edits a split.
 
-// A zone can drive `.sheet(item:)` (the zone detail sheet).
 extension MuscleZone: Identifiable {
     var id: String { rawValue }
 }
@@ -52,27 +51,30 @@ enum SplitAnalysis {
 
     // MARK: Ordering and summary
 
-    /// Every zone with its frequency, lowest first. Ties keep the order of `MuscleZone.allCases`
+    /// Every zone (or just `zones`, for one body area) with its frequency, lowest first. Ties keep the order of `MuscleZone.allCases`
     /// so the list does not shuffle as numbers change.
-    static func worstFirst(_ frequencies: [MuscleZone: Double]) -> [(zone: MuscleZone, frequency: Double)] {
+    static func worstFirst(_ frequencies: [MuscleZone: Double],
+                           zones: [MuscleZone] = MuscleZone.allCases) -> [(zone: MuscleZone, frequency: Double)] {
         let order = Dictionary(uniqueKeysWithValues: MuscleZone.allCases.enumerated().map { ($1, $0) })
-        return MuscleZone.allCases
+        return zones
             .map { (zone: $0, frequency: frequencies[$0] ?? 0) }
             .sorted { lhs, rhs in
                 lhs.frequency == rhs.frequency ? order[lhs.zone]! < order[rhs.zone]! : lhs.frequency < rhs.frequency
             }
     }
 
-    static func onTargetCount(_ frequencies: [MuscleZone: Double]) -> Int {
-        MuscleZone.allCases.filter {
+    static func onTargetCount(_ frequencies: [MuscleZone: Double],
+                              zones: [MuscleZone] = MuscleZone.allCases) -> Int {
+        zones.filter {
             MuscleZoneScoring.band(forFrequency: frequencies[$0] ?? 0) == .onTarget
         }.count
     }
 
     /// "14 of 25 muscles at 2x or more", the one-line summary shown on a collapsed analysis.
-    static func summary(_ frequencies: [MuscleZone: Double]) -> String {
+    static func summary(_ frequencies: [MuscleZone: Double],
+                        zones: [MuscleZone] = MuscleZone.allCases) -> String {
         let target = Int(MuscleZoneScoring.targetFrequency)
-        return "\(onTargetCount(frequencies)) of \(MuscleZone.allCases.count) muscles at \(target)x or more"
+        return "\(onTargetCount(frequencies, zones: zones)) of \(zones.count) muscles at \(target)x or more"
     }
 
     // MARK: Cycle facts

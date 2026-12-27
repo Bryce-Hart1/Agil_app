@@ -26,6 +26,9 @@ struct CelebrationOverlay: View {
     @State private var canDismiss = false
     @State private var didDismiss = false
     private static let minDwell: Duration = .milliseconds(600)
+    // CLAUDE  Date 12/27/2026
+    // Reduced animations: the rays hold still, and the pulse rings and confetti are skipped.
+    @Environment(\.reduceMotion) private var reduceMotion
 
     private var tier: BadgeTier { achievement.tier }
 
@@ -117,17 +120,19 @@ struct CelebrationOverlay: View {
             ConfettiView(colors: [tier.color, .white, .yellow, tier.color.opacity(0.7)])
                 .allowsHitTesting(false)
 
-            ForEach(0..<2, id: \.self) { i in
-                Circle()
-                    .stroke(tier.color.opacity(0.5), lineWidth: 3)
-                    .frame(width: 150, height: 150)
-                    .scaleEffect(ring ? 1.6 : 0.7)
-                    .opacity(ring ? 0 : 0.7)
-                    .animation(
-                        .easeOut(duration: 1.8).repeatForever(autoreverses: false)
-                            .delay(Double(i) * 0.9),
-                        value: ring
-                    )
+            if !reduceMotion {
+                ForEach(0..<2, id: \.self) { i in
+                    Circle()
+                        .stroke(tier.color.opacity(0.5), lineWidth: 3)
+                        .frame(width: 150, height: 150)
+                        .scaleEffect(ring ? 1.6 : 0.7)
+                        .opacity(ring ? 0 : 0.7)
+                        .animation(
+                            .easeOut(duration: 1.8).repeatForever(autoreverses: false)
+                                .delay(Double(i) * 0.9),
+                            value: ring
+                        )
+                }
             }
 
             BadgeView(icon: achievement.icon, tier: tier, unlocked: true, size: 128, glimmer: true)
@@ -161,7 +166,9 @@ struct CelebrationOverlay: View {
 
     private func start() {
         withAnimation(.spring(response: 0.55, dampingFraction: 0.55)) { appear = true }
-        withAnimation(.linear(duration: 22).repeatForever(autoreverses: false)) { spin = true }
+        if !reduceMotion {
+            withAnimation(.linear(duration: 22).repeatForever(autoreverses: false)) { spin = true }
+        }
         ring = true
         #if canImport(UIKit)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -177,6 +184,10 @@ struct CelebrationOverlay: View {
 struct ConfettiView: View {
     let colors: [Color]
     var count: Int = 70
+    // CLAUDE  Date 12/27/2026
+    // No confetti at all under reduced animations. Checked here so every unlock overlay
+    // (badge, rank, card, Founders) follows it.
+    @Environment(\.reduceMotion) private var reduceMotion
 
     private let pieces: [ConfettiPiece]
 
@@ -188,7 +199,9 @@ struct ConfettiView: View {
 
     var body: some View {
         ZStack {
-            ForEach(pieces) { ConfettiPieceView(piece: $0) }
+            if !reduceMotion {
+                ForEach(pieces) { ConfettiPieceView(piece: $0) }
+            }
         }
     }
 }

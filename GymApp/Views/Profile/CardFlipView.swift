@@ -35,7 +35,7 @@ struct CardFlipView<Front: View, Back: View>: View {
     private let front: Front
     private let back: Back
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     // Degrees about the vertical axis. Multiples of 180 are the rest positions; it is
     // never normalised, so ten flips is 1800 and the maths below takes the remainder.
     @State private var angle: Double = 0

@@ -1,134 +1,176 @@
 import SwiftUI
 
-// CLAUDE  Date 12/17/2026
-// The 2D body map (science_based_programming.md section 5): a front/back figure with each muscle
-// zone filled by how often it is trained (`values` = weekly frequency per zone, bands from
-// MuscleZoneScoring). Tap picks a zone, pinch/pan/double-tap zooms, swipe flips the face.
-// It reads the art only through BodyMapLayout, never a pack name. Side effects: writes
-// `face` and `selected` through its bindings; owns its own zoom and pan state.
+// CLAUDE  Date 12/17/2026 last changed: 12/27/2026 by: CLAUDE (tap an area, then a muscle)
+// The interactive body map (science_based_programming.md section 5): each muscle zone is filled by
+// how often it is trained (`values`, weekly). A tap on the body zooms into that area, a tap
+// there picks a muscle, and a sideways swipe turns the figure. Side effects: writes only `focus`;
+// the screen around it shows the list or the muscle's details for whatever that says.
 struct BodyMapView: View {
     let values: [MuscleZone: Double]
-    @Binding var face: BodyFace
-    @Binding var selected: MuscleZone?
+    @Binding var focus: BodyMapFocus
     var showsLegend = true
-    /// The figure is tall (aspect 200:440); this keeps it from filling a whole phone screen.
-    var maxMapHeight: CGFloat = 480
+    var mapHeight: CGFloat = 340
     // CLAUDE  Date 12/22/2026
     // What VoiceOver says for a zone, for maps whose `values` are not weekly frequencies (the
     // exercise editor colors by role). nil = the frequency wording.
     var zoneDescription: ((MuscleZone) -> String)?
 
     @EnvironmentObject private var themeManager: ThemeManager
-    @State private var zoom: CGFloat = 1
-    @State private var pan: CGSize = .zero
-    @GestureState private var pinch: CGFloat = 1
-    @GestureState private var drag: CGSize = .zero
+    @Environment(\.reduceMotion) private var reduceMotion
 
-    private let minZoom: CGFloat = 1
-    private let maxZoom: CGFloat = 3
-    private let doubleTapZoom: CGFloat = 2.5
-    /// How far outside a zone a tap still counts for it (screen points). Some zones are slivers.
-    private let tapSlop: CGFloat = 8
+    /// How far outside a muscle or area a tap still counts for it, in screen points.
+    private let tapSlop: CGFloat = 12
 
     private var theme: AppTheme { themeManager.current }
-    private var layout: BodyMapLayout { BodyMapLayout.layout(for: face) }
+    private var layout: BodyMapLayout { BodyMapLayout.layout(for: focus.face) }
 
     var body: some View {
         VStack(spacing: 10) {
-            Picker("Body view", selection: $face) {
+            Picker("Body view", selection: Binding(get: { focus.face }, set: { focus.turn(to: $0) })) {
                 ForEach(BodyFace.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
 
+            header
+
             GeometryReader { proxy in
-                interactiveMap(size: proxy.size)
+                map(size: proxy.size)
             }
-            .aspectRatio(BodyMapArt.aspectRatio, contentMode: .fit)
-            .frame(maxHeight: maxMapHeight)
-            .frame(maxWidth: .infinity)
+            .frame(height: mapHeight)
 
             if showsLegend { legend }
         }
-        .onChange(of: face) { _ in
-            zoom = 1
-            pan = .zero
+    }
+
+    // MARK: - Header
+
+    // Where you are, and the way back out. Keeps one height so the figure never jumps.
+    private var header: some View {
+        HStack(spacing: 8) {
+            if let title = focus.title, let backTitle = focus.backTitle {
+                Button {
+                    focus.back()
+                } label: {
+                    Label(backTitle, systemImage: "chevron.left")
+                        .font(.subheadline)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                        .frame(minHeight: 34)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .tint(theme.accent)
+                .accessibilityLabel("Back to \(backTitle)")
+                Spacer(minLength: 0)
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .accessibilityAddTraits(.isHeader)
+            } else {
+                Text("Tap an area to zoom in")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .supportingTextFont()
+                    .frame(maxWidth: .infinity)
+            }
         }
+        .frame(minHeight: 34)
     }
 
     // MARK: - Map
 
-    private func interactiveMap(size: CGSize) -> some View {
-        let scale = min(max(zoom * pinch, minZoom), maxZoom)
-        let offset = clamped(CGSize(width: pan.width + drag.width, height: pan.height + drag.height),
-                             scale: scale, size: size)
-        return ZStack {
-            figure(size: size, scale: scale)
-                .id(face)
-                .transition(.opacity)
+    private func map(size: CGSize) -> some View {
+        let figure = figureFrame(focus.face, in: size)
+        return ZStack(alignment: .topLeading) {
+            // Both sides stay on screen, one see-through, so a list row that turns the figure AND
+            // zooms still moves as one picture (see the note in BodyMapFigure).
+            ForEach(BodyFace.allCases) { face in
+                let frame = figureFrame(face, in: size)
+                BodyMapFigure(face: face, values: values, selected: focus.zone, region: focus.region)
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
+                    .opacity(face == focus.face ? 1 : 0)
+            }
+            accessibilityLayer(figure: figure)
         }
-        .frame(width: size.width, height: size.height)
-        .scaleEffect(scale)
-        .offset(offset)
-        .frame(width: size.width, height: size.height)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
         .clipped()
         .contentShape(Rectangle())
-        .gesture(
-            SpatialTapGesture(count: 2).onEnded { toggleZoom(at: $0.location, size: size) }
-                .exclusively(before: SpatialTapGesture().onEnded { select(at: $0.location, size: size) })
-        )
-        .simultaneousGesture(panOrSwipe(size: size))
-        .simultaneousGesture(pinchGesture(size: size))
-        .animation(.easeInOut(duration: 0.2), value: face)
+        .gesture(SpatialTapGesture().onEnded { tap(at: $0.location, figure: figure) })
+        .simultaneousGesture(turnSwipe)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: focus.region)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: focus.face)
     }
 
-    private func figure(size: CGSize, scale: CGFloat) -> some View {
-        ZStack {
-            BodyMapFigure(face: face, values: values, selected: selected, scale: scale)
-            accessibilityLayer(size: size)
+    private func figureFrame(_ face: BodyFace, in size: CGSize) -> CGRect {
+        let rect = focus.region.flatMap { BodyMapLayout.layout(for: face).focusRect(of: $0) }
+        return BodyMapCamera.figureFrame(focus: rect, in: size)
+    }
+
+    // CLAUDE  Date 12/27/2026
+    // Whole body: a tap opens the area under it, never a muscle, so nobody has to hit a sliver at
+    // that size. Zoomed in: a tap picks a muscle of this area; empty space lets go of the
+    // picked one but stays zoomed (the back button leaves).
+    private func tap(at point: CGPoint, figure: CGRect) {
+        if let region = focus.region {
+            if let zone = layout.zone(at: point, in: region, figure: figure, slop: tapSlop) {
+                focus.open(zone)
+            } else {
+                focus.clearZone()
+            }
+        } else if let region = layout.region(at: point, figure: figure, slop: tapSlop) {
+            focus.open(region)
         }
+    }
+
+    /// A mostly sideways swipe turns the figure. Simultaneous, so it never blocks page scrolling.
+    private var turnSwipe: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onEnded { value in
+                let dx = value.translation.width, dy = value.translation.height
+                guard abs(dx) > 50, abs(dx) > abs(dy) * 1.5 else { return }
+                focus.turn(to: dx < 0 ? .back : .front)
+            }
     }
 
     // MARK: - Accessibility
 
-    /// One invisible element per zone, sitting over the zone, so VoiceOver reads each as a button
-    /// ("Side delts, 1.5 times per week, below target") instead of one big picture.
-    private func accessibilityLayer(size: CGSize) -> some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(layout.zones) { zone in
-                Color.clear
-                    .frame(width: max(zone.bounds.width * size.width, 1),
-                           height: max(zone.bounds.height * size.height, 1))
-                    .offset(x: zone.bounds.minX * size.width, y: zone.bounds.minY * size.height)
-                    .accessibilityElement(children: .ignore)
+    /// Invisible elements over the figure so VoiceOver gets the same two steps: one button per area,
+    /// then one per muscle ("Side delts, 1.5 times per week, below target").
+    @ViewBuilder private func accessibilityLayer(figure: CGRect) -> some View {
+        if let region = focus.region {
+            ForEach(layout.zones(in: region)) { zone in
+                element(over: zone.bounds, figure: figure)
                     .accessibilityLabel(accessibilityText(for: zone.zone))
-                    .accessibilityAddTraits(traits(for: zone.zone))
-                    .accessibilityAction { selected = zone.zone }
+                    .accessibilityAddTraits(zone.zone == focus.zone ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { focus.open(zone.zone) }
+            }
+        } else {
+            ForEach(BodyRegion.allCases) { region in
+                element(over: layout.frame(of: region) ?? .zero, figure: figure)
+                    .accessibilityLabel(region.title(on: focus.face))
+                    .accessibilityHint("Zooms in")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { focus.open(region) }
             }
         }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
     }
 
-    private func traits(for zone: MuscleZone) -> AccessibilityTraits {
-        var result: AccessibilityTraits = .isButton
-        if zone == selected { result.insert(.isSelected) }
-        return result
+    private func element(over bounds: CGRect, figure: CGRect) -> some View {
+        Color.clear
+            .frame(width: max(bounds.width * figure.width, 1), height: max(bounds.height * figure.height, 1))
+            .offset(x: figure.minX + bounds.minX * figure.width, y: figure.minY + bounds.minY * figure.height)
+            .accessibilityElement(children: .ignore)
     }
 
     private func accessibilityText(for zone: MuscleZone) -> String {
         if let zoneDescription { return zoneDescription(zone) }
         let frequency = values[zone] ?? 0
-        switch band(of: zone) {
-        case .notTrained:
-            return "\(zone.title), not trained"
-        case .low, .close:
-            return "\(zone.title), \(spokenFrequency(frequency)) times per week, below target"
-        case .onTarget:
-            return "\(zone.title), \(spokenFrequency(frequency)) times per week, on target"
+        let spoken = String(format: "%.1f", MuscleZoneScoring.displayFrequency(frequency))
+        switch MuscleZoneScoring.band(forFrequency: frequency) {
+        case .notTrained:   return "\(zone.title), not trained"
+        case .low, .close:  return "\(zone.title), \(spoken) times per week, below target"
+        case .onTarget:     return "\(zone.title), \(spoken) times per week, on target"
         }
-    }
-
-    private func spokenFrequency(_ frequency: Double) -> String {
-        String(format: "%.1f", MuscleZoneScoring.displayFrequency(frequency))
     }
 
     // MARK: - Legend
@@ -149,92 +191,36 @@ struct BodyMapView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity)
         .accessibilityHidden(true)   // the band is already part of each zone's spoken label
     }
+}
 
-    // MARK: - Gestures
+// MARK: - Scrolling back to the map
 
-    private func band(of zone: MuscleZone) -> FrequencyBand {
-        MuscleZoneScoring.band(forFrequency: values[zone] ?? 0)
-    }
+enum BodyMapAnchor { static let id = "bodyMap" }
 
-    /// While zoomed, a drag pans the figure; at 1x a mostly-horizontal swipe flips front/back.
-    private func panOrSwipe(size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 12)
-            .updating($drag) { value, state, _ in
-                if zoom > minZoom + 0.001 { state = value.translation }
-            }
-            .onEnded { value in
-                let dx = value.translation.width, dy = value.translation.height
-                if zoom > minZoom + 0.001 {
-                    pan = clamped(CGSize(width: pan.width + dx, height: pan.height + dy), scale: zoom, size: size)
-                } else if abs(dx) > 50, abs(dx) > abs(dy) * 1.5 {
-                    withAnimation(.easeInOut(duration: 0.2)) { face = dx < 0 ? .back : .front }
+// CLAUDE  Date 12/27/2026
+// Wraps a scrolling screen that holds a map. When a list row below the map opens a muscle, `token`
+// changes and the page scrolls up to the row marked with `BodyMapAnchor.id`, where its details now are.
+struct BodyMapScroller<Content: View>: View {
+    let token: Int
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            content()
+                .onChange(of: token) { _ in
+                    withAnimation { proxy.scrollTo(BodyMapAnchor.id, anchor: .top) }
                 }
-            }
-    }
-
-    private func pinchGesture(size: CGSize) -> some Gesture {
-        MagnificationGesture()
-            .updating($pinch) { value, state, _ in state = value }
-            .onEnded { value in
-                zoom = min(max(zoom * value, minZoom), maxZoom)
-                pan = zoom <= minZoom + 0.001 ? .zero : clamped(pan, scale: zoom, size: size)
-            }
-    }
-
-    private func toggleZoom(at point: CGPoint, size: CGSize) {
-        withAnimation(.easeInOut(duration: 0.25)) {
-            if zoom > minZoom + 0.01 {
-                zoom = minZoom
-                pan = .zero
-            } else {
-                // Move the tapped point to the middle of the frame: offset = -scale * (tap - center).
-                let fromCenter = CGSize(width: point.x - size.width / 2, height: point.y - size.height / 2)
-                zoom = doubleTapZoom
-                pan = clamped(CGSize(width: -doubleTapZoom * fromCenter.width,
-                                     height: -doubleTapZoom * fromCenter.height),
-                              scale: doubleTapZoom, size: size)
-            }
         }
-    }
-
-    /// Keeps the zoomed figure from being dragged out of its frame.
-    private func clamped(_ offset: CGSize, scale: CGFloat, size: CGSize) -> CGSize {
-        let maxX = (scale - 1) * size.width / 2
-        let maxY = (scale - 1) * size.height / 2
-        return CGSize(width: min(max(offset.width, -maxX), maxX), height: min(max(offset.height, -maxY), maxY))
-    }
-
-    // MARK: - Hit testing
-
-    // CLAUDE  Date 12/17/2026
-    // Taps are resolved here, not per shape, so one gesture can tell a tap from a double-tap or a
-    // pan: the point is mapped back through the zoom/pan, then tested against each zone path,
-    // topmost first (so the rectus femoris strip wins over the vasti). A near miss within
-    // `tapSlop` of a zone still counts, because front delts and serratus are thin. Empty space clears.
-    private func select(at point: CGPoint, size: CGSize) {
-        selected = zone(at: point, size: size)
-    }
-
-    private func zone(at point: CGPoint, size: CGSize) -> MuscleZone? {
-        let scale = zoom
-        let offset = clamped(pan, scale: scale, size: size)
-        let local = CGPoint(x: size.width / 2 + (point.x - size.width / 2 - offset.width) / scale,
-                            y: size.height / 2 + (point.y - size.height / 2 - offset.height) / scale)
-        let toPoints = CGAffineTransform(scaleX: size.width, y: size.height)
-        let paths = layout.zones.reversed().map { ($0.zone, $0.path.applying(toPoints)) }
-        if let hit = paths.first(where: { $0.1.contains(local) }) { return hit.0 }
-        let slop = StrokeStyle(lineWidth: 2 * tapSlop / scale, lineJoin: .round)
-        return paths.first(where: { $0.1.strokedPath(slop).contains(local) })?.0
     }
 }
 
 // MARK: - Preview
 
 private struct BodyMapPreviewHost: View {
-    @State private var face: BodyFace = .front
-    @State private var selected: MuscleZone? = .sideDelt
+    @State private var focus = BodyMapFocus()
 
     private let values: [MuscleZone: Double] = [
         .chestUpper: 2.0, .chestLower: 2.5, .frontDelt: 1.5, .sideDelt: 1.5, .rearDelt: 0.5,
@@ -247,12 +233,8 @@ private struct BodyMapPreviewHost: View {
     ]
 
     var body: some View {
-        VStack {
-            BodyMapView(values: values, face: $face, selected: $selected)
-            Text(selected?.title ?? "No zone selected")
-                .font(.footnote)
-        }
-        .padding()
+        BodyMapView(values: values, focus: $focus)
+            .padding()
     }
 }
 

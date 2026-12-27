@@ -124,6 +124,8 @@ private struct DemoHighlight: ViewModifier {
 
     @EnvironmentObject private var theme: ThemeManager
     @State private var shake: CGFloat = 0
+    // CLAUDE  Date 12/27/2026: reduced animations keep the ring lit without the pulse.
+    @Environment(\.reduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -143,14 +145,14 @@ private struct DemoHighlight: ViewModifier {
     }
 
     private var ring: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
             let time = context.date.timeIntervalSinceReferenceDate
             let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             ZStack {
                 shape.stroke(theme.current.accent.opacity(0.45), lineWidth: 6).blur(radius: 4)
                 shape.stroke(theme.current.accent, lineWidth: 2)
             }
-            .opacity(0.55 + 0.45 * (sin(time * 3.2) + 1) / 2)
+            .opacity(reduceMotion ? 1 : 0.55 + 0.45 * (sin(time * 3.2) + 1) / 2)
         }
     }
 }

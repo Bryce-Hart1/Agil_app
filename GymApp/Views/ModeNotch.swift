@@ -49,7 +49,7 @@ struct ModeNotch: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var theme: ThemeManager
     @Environment(\.activeTabTag) private var activeTabTag
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     // Claude  Date 07/13/2026 last changed: 09/05/2026 by: Bryce Hart
     // Same persisted key RootTabView reads. Flipping it swaps the tab set while
     // RootTabView's shared selection keeps the user in the matching tab position.

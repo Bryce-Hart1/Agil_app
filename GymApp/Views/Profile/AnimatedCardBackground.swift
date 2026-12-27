@@ -23,7 +23,7 @@ struct AnimatedCardBackground: View {
     // Reduce Motion pins every card to .still — one frozen frame, no clock running —
     // which is what Coral Reef already did on its own. Side effect: cards that used to
     // keep animating under Reduce Motion now hold still.
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.cardMotionDetail) private var detail
     // CLAUDE  Date 09/18/2026
     // The two ambient reasons to stop drawing that no caller should have to remember:

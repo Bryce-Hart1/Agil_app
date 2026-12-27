@@ -1089,6 +1089,29 @@ T1, T2 and T3 can run in parallel (T2 and T3 code against the types in sections 
 - **Exercise note row** wraps its placeholder and grows with the note, with no line limit.
 - Checked with the macOS harness (41 new checks on the split position, 298 in all) and `xcodebuild`.
 
+### T12. Zoom into an area, then a muscle
+
+**As built (T12, 2026-12-27)**, replacing the tap-a-muscle pop-up, pinch and double-tap in 5, 8.1 and 8.2:
+- **Two steps.** The whole body only opens areas: torso (front), torso (back), left and right arm, left
+  and right leg. Inside one, the rest of the body fades and a tap picks a muscle. Arms include the
+  delts and legs include the glutes. Front/Back turns the figure without leaving the area.
+- **`Views/BodyMap/BodyRegion.swift`** holds the rules: `BodyRegion`, `BodyMapFocus` (face, area, muscle,
+  what Back does), `BodyMapCamera` (the zoom) and hit testing. `BodyMapView` draws from a
+  `BodyMapFocus` binding. The figure is laid out at the zoomed size, so lines stay sharp.
+- **An area lists its muscles** worst first with their frequencies. The torso lists the side on screen; an
+  arm or leg lists front and back together. Left and right match, because scoring is per muscle.
+- **Details are inline** (`ZoneDetailContent`, was `ZoneDetailSheet`), in place of the list. Only the Why
+  sheet and the exercise editor still open as sheets, from `.splitAnalysisSheets`.
+- **List rows** open the muscle in its area, and `BodyMapScroller` scrolls the page back up to the map.
+- **Nothing is added or removed during the zoom.** The first version drew the opened area as a second
+  copy, which appeared at full size before the body had zoomed in (Bryce's recording, 2026-12-27).
+  Now every part is drawn once and only opacity and position change (`BodyMapFigure`).
+- **Always first on Progress** when it is turned on, whatever order the layout was saved in
+  (`ProgressWidgetLayout.widgets(from:mode:)`).
+- Used by the Progress card, the split planner and the exercise editor. The small maps are unchanged.
+- Checked with the macOS harness (184 new checks: every muscle tapped in every area on the real art,
+  framing, sides, Back) and `xcodebuild`. Not run on a device.
+
 ---
 
 ## 10. Still open for Bryce

@@ -84,6 +84,8 @@ struct RootTabView: View {
         // indicator, so it reads as flush with the bottom edge.
         VStack(spacing: 0) {
             tabContent
+                // CLAUDE  Date 12/27/2026: the one-time reduce-animations card (older iPhones).
+                .suggestsReducedMotion()
             WorkoutMiniBar(onOpen: openActiveWorkout)
             // Claude  Date 07/24/2026
             // The Profile tab carries a red count of achievements earned but not yet

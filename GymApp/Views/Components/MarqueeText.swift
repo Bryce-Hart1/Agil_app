@@ -35,6 +35,7 @@ struct MarqueeText: View {
 
     @State private var textWidth: CGFloat = 0
     @State private var animating = false
+    @Environment(\.reduceMotion) private var reduceMotion
 
     // Unlabelled first argument so call sites read like Text(_:).
     init(_ text: String, font: Font = .body, maxWidth: CGFloat, speed: CGFloat = 25,
@@ -54,7 +55,17 @@ struct MarqueeText: View {
 
     var body: some View {
         Group {
-            if overflows {
+            // CLAUDE  Date 12/27/2026
+            // Reduced animations: a long title shrinks a little, then truncates, and never
+            // scrolls. VoiceOver still reads the whole name.
+            if overflows && reduceMotion {
+                Text(text)
+                    .font(font)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .truncationMode(.tail)
+                    .frame(width: maxWidth)
+            } else if overflows {
                 HStack(spacing: gap) {
                     label
                     label
@@ -83,6 +94,8 @@ struct MarqueeText: View {
         // Restart cleanly when the title changes (a renamed preset): a new identity
         // remeasures and replays from zero instead of resuming a stale offset.
         .id(text)
+        // Rewind while reduced, so turning animations back on starts the scroll again.
+        .onChange(of: reduceMotion) { if $0 { animating = false } }
         .accessibilityLabel(Text(text))
     }
 

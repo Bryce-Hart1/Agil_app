@@ -24,15 +24,14 @@ struct MusclesWorkedSection: View {
     let onWhy: () -> Void
 
     @EnvironmentObject private var theme: ThemeManager
-    @State private var face: BodyFace = .front
-    @State private var selected: MuscleZone?
+    @State private var focus = BodyMapFocus()
 
     var body: some View {
         Section {
-            BodyMapView(values: MuscleMapping.mapValues(targets), face: $face, selected: $selected,
-                        showsLegend: false, maxMapHeight: 240, zoneDescription: selectedCaption)
+            BodyMapView(values: MuscleMapping.mapValues(targets), focus: $focus,
+                        showsLegend: false, mapHeight: 240, zoneDescription: selectedCaption)
             roleLegend
-            if let zone = selected {
+            if let zone = focus.zone {
                 Text(selectedCaption(zone))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

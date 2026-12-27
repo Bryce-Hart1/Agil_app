@@ -27,6 +27,8 @@ struct RankPromotionOverlay: View {
     @State private var canDismiss = false
     @State private var didDismiss = false
     private static let minDwell: Duration = .milliseconds(600)
+    // CLAUDE  Date 12/27/2026: reduced animations skip the pulse rings (and the confetti).
+    @Environment(\.reduceMotion) private var reduceMotion
 
     private var color: Color { rank.tier.color }
 
@@ -88,17 +90,19 @@ struct RankPromotionOverlay: View {
             ConfettiView(colors: [color, .white, .yellow, color.opacity(0.7)])
                 .allowsHitTesting(false)
 
-            ForEach(0..<2, id: \.self) { i in
-                Circle()
-                    .stroke(color.opacity(0.5), lineWidth: 3)
-                    .frame(width: 160, height: 160)
-                    .scaleEffect(ring ? 1.6 : 0.7)
-                    .opacity(ring ? 0 : 0.7)
-                    .animation(
-                        .easeOut(duration: 1.8).repeatForever(autoreverses: false)
-                            .delay(Double(i) * 0.9),
-                        value: ring
-                    )
+            if !reduceMotion {
+                ForEach(0..<2, id: \.self) { i in
+                    Circle()
+                        .stroke(color.opacity(0.5), lineWidth: 3)
+                        .frame(width: 160, height: 160)
+                        .scaleEffect(ring ? 1.6 : 0.7)
+                        .opacity(ring ? 0 : 0.7)
+                        .animation(
+                            .easeOut(duration: 1.8).repeatForever(autoreverses: false)
+                                .delay(Double(i) * 0.9),
+                            value: ring
+                        )
+                }
             }
 
             RankRing(rank: rank, size: heroSize, showsProgress: false, revealProgress: reveal) {

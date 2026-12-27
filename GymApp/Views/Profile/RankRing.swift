@@ -110,6 +110,7 @@ struct RankRing<Core: View>: View {
     // CLAUDE  Date 09/24/2026 — on a profile card the track follows the card's chosen text
     // colour instead, since the card's background (not the system scheme) sits behind it.
     @Environment(\.cardInk) private var cardInk
+    @Environment(\.reduceMotion) private var reduceMotion
     private var trackColor: Color { cardInk.map { $0.color.opacity(0.12) } ?? Color.primary.opacity(0.12) }
 
     var body: some View {
@@ -133,9 +134,10 @@ struct RankRing<Core: View>: View {
     // Legend breathes on a ~3s loop; Spartan's aura is static. TimelineView(.animation)
     // redraws every frame, so it is gated behind Legend alone — a scrolling list of
     // lower-rank rings costs nothing.
+    // CLAUDE  Date 12/27/2026: reduced animations hold Legend's glow at its mid-breath.
     @ViewBuilder private var aura: some View {
         if showsAura {
-            if isLegend {
+            if isLegend && !reduceMotion {
                 TimelineView(.animation) { ctx in
                     let t = ctx.date.timeIntervalSinceReferenceDate
                     let phase = (sin(t * 2 * .pi / 3.0) + 1) / 2   // 0…1 over 3 seconds
@@ -143,7 +145,7 @@ struct RankRing<Core: View>: View {
                                scale: 1.0 + 0.05 * phase)
                 }
             } else {
-                auraCircle(intensity: 0.6, scale: 1.0)
+                auraCircle(intensity: isLegend ? 0.78 : 0.6, scale: 1.0)
             }
         }
     }

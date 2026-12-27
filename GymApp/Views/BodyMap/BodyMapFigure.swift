@@ -8,8 +8,9 @@ struct BodyMapFigure: View {
     let face: BodyFace
     let values: [MuscleZone: Double]
     var selected: MuscleZone?
-    /// Zoom applied by the parent; lines are drawn thinner by it so they stay hairlines.
-    var scale: CGFloat = 1
+    // CLAUDE  Date 12/27/2026
+    // The area being looked at: it keeps its full colors while the rest of the body fades back.
+    var region: BodyRegion?
 
     @EnvironmentObject private var themeManager: ThemeManager
 
@@ -17,29 +18,60 @@ struct BodyMapFigure: View {
     private var layout: BodyMapLayout { BodyMapLayout.layout(for: face) }
 
     var body: some View {
-        let line = 0.7 / scale
+        // CLAUDE  Date 12/27/2026
+        // Every part is drawn once and is always here; opening an area only changes opacities. A
+        // view ADDED during the zoom starts at its final size (SwiftUI only animates views that were
+        // already there), which made the close-up show before the body had zoomed in. So: no `if`.
         ZStack {
-            ForEach(layout.neutral.indices, id: \.self) { index in
-                let shape = BodyPartShape(unitPath: layout.neutral[index])
-                shape.fill(theme.bodyMapNeutralFill)
-                    .overlay(shape.stroke(theme.bodyMapOutline.opacity(0.6), lineWidth: line))
+            neutralShapes(layout.sharedNeutral)
+                .opacity(region == nil ? 1 : Self.fadedOpacity)
+            ForEach(BodyRegion.allCases) { part in
+                ZStack {
+                    neutralShapes(layout.neutral(in: part))
+                    detailShapes(layout.details(in: part))
+                    zoneShapes(layout.zones(in: part))
+                }
+                .opacity(isInFocus(part) ? 1 : Self.fadedOpacity)
             }
-            ForEach(layout.details.indices, id: \.self) { index in
-                BodyPartShape(unitPath: layout.details[index])
-                    .fill(theme.bodyMapOutline.opacity(0.5))
+            // Outlines go on top so no neighbour covers the selected one: a surface colored halo
+            // keeps the accent line visible even on an on-target (accent) fill.
+            ForEach(BodyRegion.allCases) { part in
+                ForEach(layout.zones(in: part)) { zone in
+                    let shape = BodyPartShape(unitPath: zone.path)
+                    ZStack {
+                        shape.stroke(theme.surface, lineWidth: 5)
+                        shape.stroke(theme.accent, lineWidth: 2.4)
+                    }
+                    .opacity(zone.zone == selected && isInFocus(part) ? 1 : 0)
+                }
             }
-            ForEach(layout.zones) { zone in
-                let shape = BodyPartShape(unitPath: zone.path)
-                shape.fill(theme.bodyMapFill(for: MuscleZoneScoring.band(forFrequency: values[zone.zone] ?? 0)))
-                    .overlay(shape.stroke(theme.bodyMapOutline, lineWidth: line))
-            }
-            // The selected zone goes on top so no neighbour covers its heavier outline: a surface
-            // colored halo keeps the accent line visible even on an on-target (accent) fill.
-            if let zone = layout.zones.first(where: { $0.zone == selected }) {
-                let shape = BodyPartShape(unitPath: zone.path)
-                shape.stroke(theme.surface, lineWidth: 5 / scale)
-                shape.stroke(theme.accent, lineWidth: 2.4 / scale)
-            }
+        }
+    }
+
+    private static let fadedOpacity = 0.3
+
+    private func isInFocus(_ part: BodyRegion) -> Bool { region == nil || region == part }
+
+    private func detailShapes(_ paths: [Path]) -> some View {
+        ForEach(paths.indices, id: \.self) { index in
+            BodyPartShape(unitPath: paths[index])
+                .fill(theme.bodyMapOutline.opacity(0.5))
+        }
+    }
+
+    private func neutralShapes(_ paths: [Path]) -> some View {
+        ForEach(paths.indices, id: \.self) { index in
+            let shape = BodyPartShape(unitPath: paths[index])
+            shape.fill(theme.bodyMapNeutralFill)
+                .overlay(shape.stroke(theme.bodyMapOutline.opacity(0.6), lineWidth: 0.7))
+        }
+    }
+
+    private func zoneShapes(_ zones: [BodyMapLayout.Zone]) -> some View {
+        ForEach(zones) { zone in
+            let shape = BodyPartShape(unitPath: zone.path)
+            shape.fill(theme.bodyMapFill(for: MuscleZoneScoring.band(forFrequency: values[zone.zone] ?? 0)))
+                .overlay(shape.stroke(theme.bodyMapOutline, lineWidth: 0.7))
         }
     }
 }

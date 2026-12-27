@@ -1,7 +1,7 @@
 import Foundation
 
 // CLAUDE  Date 12/17/2026
-// What Progress's muscle map card and the zone detail sheet show about LOGGED training, as pure
+// What Progress's muscle map card and the muscle details show about LOGGED training, as pure
 // functions over plain inputs (workouts, exercises, a clock) so they can be checked without a view.
 // The frequency itself is MuscleZoneScoring.actualFrequency; this file explains it (which days and
 // lifts made a zone's number), decides when the card has anything to show, and works out the

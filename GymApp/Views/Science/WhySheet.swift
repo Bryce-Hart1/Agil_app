@@ -4,7 +4,7 @@ import SwiftUI
 // The "Why" sheet (science_based_programming.md 6.3): what a muscle mapping or the frequency
 // score is based on, with each study's one-line finding and a DOI link. Everything is compiled
 // in (ScienceCitations, ExerciseTargeting), so it works offline and in Ghost Mode. Opened from
-// the zone detail sheet and the split analysis now, and from the exercise editor in T6.
+// the muscle details and the split analysis now, and from the exercise editor in T6.
 struct WhySheet: View {
     enum Subject: Identifiable {
         case frequency

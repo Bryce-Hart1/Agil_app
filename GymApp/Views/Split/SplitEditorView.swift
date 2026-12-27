@@ -36,58 +36,60 @@ struct SplitEditorView: View {
     }
 
     var body: some View {
-        List {
-            Section("Name") {
-                TextField("Split name", text: $split.name)
-            }
+        BodyMapScroller(token: analysisPresentation.scrollToken) {
+            List {
+                Section("Name") {
+                    TextField("Split name", text: $split.name)
+                }
 
-            Section {
-                ForEach(Array(split.days.enumerated()), id: \.element.id) { pair in
+                Section {
+                    ForEach(Array(split.days.enumerated()), id: \.element.id) { pair in
+                        Button {
+                            pickingDayID = pair.element.id
+                        } label: {
+                            SplitDayRow(number: pair.offset + 1, day: pair.element)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .onDelete(perform: deleteDays)
+                    .onMove { split.days.move(fromOffsets: $0, toOffset: $1) }
+
                     Button {
-                        pickingDayID = pair.element.id
+                        addDay()
                     } label: {
-                        SplitDayRow(number: pair.offset + 1, day: pair.element)
+                        Label("Add Day", systemImage: "plus.circle.fill")
                     }
-                    .buttonStyle(.plain)
+                    .disabled(!split.canAddDay)
+                } header: {
+                    HStack {
+                        Text("Cycle")
+                        Spacer()
+                        Text(split.cycleText)
+                    }
+                } footer: {
+                    Text(split.canAddDay
+                         ? "The cycle repeats forever. A 7-day cycle is a normal week."
+                         : "A cycle can have up to \(TrainingSplit.dayRange.upperBound) days.")
+                        .supportingTextFont()
                 }
-                .onDelete(perform: deleteDays)
-                .onMove { split.days.move(fromOffsets: $0, toOffset: $1) }
 
-                Button {
-                    addDay()
-                } label: {
-                    Label("Add Day", systemImage: "plus.circle.fill")
-                }
-                .disabled(!split.canAddDay)
-            } header: {
-                HStack {
-                    Text("Cycle")
-                    Spacer()
-                    Text(split.cycleText)
-                }
-            } footer: {
-                Text(split.canAddDay
-                     ? "The cycle repeats forever. A 7-day cycle is a normal week."
-                     : "A cycle can have up to \(TrainingSplit.dayRange.upperBound) days.")
-                    .supportingTextFont()
-            }
-
-            Section {
-                DisclosureGroup(isExpanded: $showingAnalysis) {
-                    SplitAnalysisContent(split: split, presentation: $analysisPresentation)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Muscle frequency")
-                            .font(.headline)
-                        Text(SplitAnalysis.summary(store.plannedFrequency(of: split)))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .supportingTextFont()
+                Section {
+                    DisclosureGroup(isExpanded: $showingAnalysis) {
+                        SplitAnalysisContent(split: split, presentation: $analysisPresentation)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Muscle frequency")
+                                .font(.headline)
+                            Text(SplitAnalysis.summary(store.plannedFrequency(of: split)))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .supportingTextFont()
+                        }
                     }
                 }
-            }
 
-            footerSection
+                footerSection
+            }
         }
         .navigationTitle(split.displayName)
         .navigationBarTitleDisplayMode(.inline)
@@ -104,7 +106,7 @@ struct SplitEditorView: View {
         .sheet(item: $creating, onDismiss: createdSheetDismissed) { created in
             NewPresetSheet(presetID: created.presetID)
         }
-        .splitAnalysisSheets(split: split, presentation: $analysisPresentation)
+        .splitAnalysisSheets($analysisPresentation)
     }
 
     // MARK: Mode-specific actions

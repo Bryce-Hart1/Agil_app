@@ -24,6 +24,8 @@ struct SettingsView: View {
     // Rest-timer face style (same key RestTimerFullScreenView reads): false keeps
     // the original progress ring, true swaps in the analog stopwatch face.
     @AppStorage("restTimerAnalogStyle") private var restTimerAnalogStyle = false
+    // CLAUDE  Date 12/27/2026: reduced animations; follows iOS until overridden here.
+    @AppStorage(MotionPreference.storageKey) private var motionPreference = MotionPreference.system
     // Claude  Date 07/16/2026
     // Water display unit (same key the diary tracker + goals editor read). Display
     // conversion only — everything stays stored in ml.
@@ -114,10 +116,28 @@ struct SettingsView: View {
                 Toggle(isOn: $restTimerAnalogStyle) {
                     Label("Analog rest timer", systemImage: "stopwatch")
                 }
+                // CLAUDE  Date 12/27/2026
+                // A three-way picker, not a switch, so there is a way back to following iOS.
+                // Takes effect immediately everywhere (see MotionPreference).
+                Picker(selection: $motionPreference) {
+                    ForEach(MotionPreference.allCases) { option in
+                        Text(option.label).tag(option)
+                    }
+                } label: {
+                    Label {
+                        Text("Reduce animations")
+                    } icon: {
+                        Image("battery-plus")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 22, height: 22)
+                    }
+                }
+                .retintOnThemeChange(theme.current, salt: "motion")
             } header: {
                 Text("Appearance")
             } footer: {
-                Text("System font swaps your theme's font for Apple's standard one.")
+                Text("System font swaps your theme's font for Apple's standard one.\n\nReduce animations holds animated cards still and simplifies some effects, which can help older iPhones and save battery. System follows your iPhone's Reduce Motion setting.")
             }
 
             // Claude  Date 06/18/2026 last changed: 09/19/2026 by: Claude

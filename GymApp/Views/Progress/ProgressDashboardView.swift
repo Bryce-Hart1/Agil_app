@@ -72,19 +72,21 @@ struct ProgressDashboardView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                progressTitleSection
-                ForEach(selectedWidgets) { widget in
-                    dashboardWidget(widget)
+            BodyMapScroller(token: muscleMapPresentation.scrollToken) {
+                List {
+                    progressTitleSection
+                    ForEach(selectedWidgets) { widget in
+                        dashboardWidget(widget)
+                    }
+                    emptyProgressMessage
+                    NutritionProgressSections()
+                    editProgressSection
                 }
-                emptyProgressMessage
-                NutritionProgressSections()
-                editProgressSection
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .themed(theme.current)
-            .muscleMapSheets(window: muscleMapWindow, presentation: $muscleMapPresentation)
+            .splitAnalysisSheets($muscleMapPresentation)
             // Claude  Date 07/13/2026
             // Centered mode-switcher pill in the nav bar (shared by all root tabs).
             .modeNotchToolbar(tab: AgilTabItem.progress.tag)
@@ -218,8 +220,8 @@ struct ProgressDashboardView: View {
         }
     }
 
-    // Bryce Hart  Date 09/05/2026
-    // Always stays at the top of Progress, including the empty state, so the grid is
+    // Bryce Hart  Date 09/05/2026 last changed: 12/27/2026 by: CLAUDE (the muscle map goes above it)
+    // Always stays near the top of Progress, including the empty state, so the grid is
     // both an immediate activity check and an invitation to fill today's square.
     private var activitySection: some View {
         Section {

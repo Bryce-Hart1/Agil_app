@@ -3,18 +3,26 @@ import SwiftUI
 // CLAUDE  Date 12/17/2026
 // The split builder's analysis (science_based_programming.md 8.1 step 4): the body map colored
 // by planned weekly frequency, every muscle zone listed worst first on a bar in its band color, and the lifts
-// that have no muscle mapping. It reads the split passed in, so the cycle editor (which edits a
+// that have no muscle mapping. Zoomed into an area, the list narrows to its muscles, and a picked
+// muscle shows its details in place of the list. It reads the split passed in, so the cycle editor (which edits a
 // draft) and the saved-split screen below both stay live. Flags only (D5): numbers and the
 // target, never a lift to add, and no button that edits the split.
 //
 // CLAUDE  Date 12/17/2026
-// The content only SETS `presentation`; the host screen applies `.splitAnalysisSheets` outside
-// any List row, because a sheet attached inside a row that re-renders (this one does, live) can
+// The content only SETS `presentation`; the host screen applies `.splitAnalysisSheets` (and wraps
+// itself in BodyMapScroller) outside any List row, because a sheet attached inside a row that re-renders (this one does, live) can
 // be dropped while it is open.
 struct SplitAnalysisPresentation {
-    var zone: MuscleZone?
+    var focus = BodyMapFocus()
     var exercise: Exercise?
-    var showingWhy = false
+    var why: WhySheet.Subject?
+    /// Changes when a list row opens a muscle, so the host can scroll back up to the map.
+    private(set) var scrollToken = 0
+
+    mutating func openFromList(_ zone: MuscleZone) {
+        focus.open(zone)
+        scrollToken += 1
+    }
 }
 
 struct SplitAnalysisContent: View {
@@ -24,11 +32,6 @@ struct SplitAnalysisContent: View {
 
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var theme: ThemeManager
-    @State private var face: BodyFace = .front
-
-    private var selected: Binding<MuscleZone?> {
-        Binding(get: { presentation.zone }, set: { presentation.zone = $0 })
-    }
 
     var body: some View {
         let frequencies = store.plannedFrequency(of: split)
@@ -39,29 +42,56 @@ struct SplitAnalysisContent: View {
                 .foregroundStyle(.secondary)
                 .supportingTextFont()
 
-            BodyMapView(values: frequencies, face: $face, selected: selected, maxMapHeight: maxMapHeight)
+            BodyMapView(values: frequencies, focus: $presentation.focus, mapHeight: maxMapHeight)
 
-            VStack(spacing: 6) {
-                ForEach(SplitAnalysis.worstFirst(frequencies), id: \.zone) { entry in
-                    ZoneFrequencyRow(zone: entry.zone, frequency: entry.frequency) {
-                        presentation.zone = entry.zone
-                    }
+            if let zone = presentation.focus.zone {
+                ZoneDetailContent(
+                    zone: zone,
+                    frequency: frequencies[zone] ?? 0,
+                    frequencyCaption: "Planned",
+                    days: SplitAnalysis.zoneBreakdown(zone: zone, split: split,
+                                                      presets: store.presets, exercises: store.exercises),
+                    explanation: "Each day counts up to 1 hit (about 2 weighted sets). The hits across the \(split.cycleLength)-day cycle are scaled to a 7-day week.",
+                    emptyText: "No workout in this cycle works this muscle.",
+                    onWhy: { presentation.why = $0 })
+            } else {
+                zoneList(frequencies)
+                if presentation.focus.region == nil, !unmapped.isEmpty {
+                    unmappedSection(unmapped)
+                }
+                whyButton
+            }
+        }
+        .id(BodyMapAnchor.id)
+    }
+
+    // MARK: Muscle list
+
+    /// Every muscle, or just the zoomed-in area's, worst first.
+    @ViewBuilder private func zoneList(_ frequencies: [MuscleZone: Double]) -> some View {
+        let focus = presentation.focus
+        let zones = focus.region?.zones(on: focus.face) ?? MuscleZone.allCases
+        VStack(alignment: .leading, spacing: 6) {
+            if focus.region != nil {
+                BodyRegionSummary(focus: focus, frequencies: frequencies)
+            }
+            ForEach(SplitAnalysis.worstFirst(frequencies, zones: zones), id: \.zone) { entry in
+                ZoneFrequencyRow(zone: entry.zone, frequency: entry.frequency) {
+                    presentation.openFromList(entry.zone)
                 }
             }
-
-            if !unmapped.isEmpty {
-                unmappedSection(unmapped)
-            }
-
-            Button {
-                presentation.showingWhy = true
-            } label: {
-                Label("Why twice a week?", systemImage: "questionmark.circle")
-                    .font(.footnote)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(theme.current.accent)
         }
+    }
+
+    private var whyButton: some View {
+        Button {
+            presentation.why = .frequency
+        } label: {
+            Label("Why twice a week?", systemImage: "questionmark.circle")
+                .font(.footnote)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(theme.current.accent)
     }
 
     // MARK: Unmapped lifts
@@ -103,35 +133,45 @@ struct SplitAnalysisContent: View {
 
 // MARK: - Sheets
 
-// CLAUDE  Date 12/17/2026
-// The sheets the analysis opens: a zone's detail, the exercise editor for an unmapped lift,
-// and the frequency Why sheet. Apply once per screen, on a view that is not inside a List row.
+// CLAUDE  Date 12/17/2026 last changed: 12/27/2026 by: CLAUDE (a muscle's details are inline now)
+// The sheets a muscle map screen opens: the exercise editor for an unmapped lift, and the Why sheet.
+// Used by the split planner and Progress. Apply once per screen, not inside a List row.
 private struct SplitAnalysisSheets: ViewModifier {
-    let split: TrainingSplit
     @Binding var presentation: SplitAnalysisPresentation
-    @EnvironmentObject private var store: AppStore
 
     func body(content: Content) -> some View {
-        let frequencies = store.plannedFrequency(of: split)
-        return content
-            .sheet(item: $presentation.zone) { zone in
-                ZoneDetailSheet(
-                    zone: zone,
-                    frequency: frequencies[zone] ?? 0,
-                    frequencyCaption: "Planned",
-                    days: SplitAnalysis.zoneBreakdown(zone: zone, split: split,
-                                                      presets: store.presets, exercises: store.exercises),
-                    explanation: "Each day counts up to 1 hit (about 2 weighted sets). The hits across the \(split.cycleLength)-day cycle are scaled to a 7-day week.",
-                    emptyText: "No workout in this cycle works this muscle.")
-            }
+        content
             .sheet(item: $presentation.exercise) { NewExerciseView(editing: $0) }
-            .sheet(isPresented: $presentation.showingWhy) { WhySheet(subject: .frequency) }
+            .sheet(item: $presentation.why) { WhySheet(subject: $0) }
     }
 }
 
 extension View {
-    func splitAnalysisSheets(split: TrainingSplit, presentation: Binding<SplitAnalysisPresentation>) -> some View {
-        modifier(SplitAnalysisSheets(split: split, presentation: presentation))
+    func splitAnalysisSheets(_ presentation: Binding<SplitAnalysisPresentation>) -> some View {
+        modifier(SplitAnalysisSheets(presentation: presentation))
+    }
+}
+
+// CLAUDE  Date 12/27/2026
+// The line above a zoomed-in area's muscles: "2 of 8 muscles at 2x or more", and for an arm or leg
+// a note that both sides read the same, since sets are not logged per side here.
+struct BodyRegionSummary: View {
+    let focus: BodyMapFocus
+    let frequencies: [MuscleZone: Double]
+
+    var body: some View {
+        if let region = focus.region {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(SplitAnalysis.summary(frequencies, zones: region.zones(on: focus.face)))
+                    .font(.footnote)
+                if region.isLimb {
+                    Text("Left and right show the same numbers.")
+                        .font(.caption)
+                }
+            }
+            .foregroundStyle(.secondary)
+            .supportingTextFont()
+        }
     }
 }
 
@@ -149,11 +189,13 @@ struct SplitAnalysisView: View {
     var body: some View {
         Group {
             if let split = store.splits.first(where: { $0.id == splitID }) {
-                ScrollView {
-                    SplitAnalysisContent(split: split, presentation: $presentation, maxMapHeight: 420)
-                        .padding()
+                BodyMapScroller(token: presentation.scrollToken) {
+                    ScrollView {
+                        SplitAnalysisContent(split: split, presentation: $presentation, maxMapHeight: 420)
+                            .padding()
+                    }
                 }
-                .splitAnalysisSheets(split: split, presentation: $presentation)
+                .splitAnalysisSheets($presentation)
             } else {
                 Text("This split no longer exists.")
                     .foregroundStyle(.secondary)

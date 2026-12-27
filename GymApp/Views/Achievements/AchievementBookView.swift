@@ -258,6 +258,7 @@ struct AchievementSlotView: View {
     var size: CGFloat = 72
 
     @State private var pulse = false
+    @Environment(\.reduceMotion) private var reduceMotion
 
     private var unlocked: Bool { store.unlockedAchievementIDs.contains(achievement.id) }
     private var opened: Bool { store.openedAchievementIDs.contains(achievement.id) }
@@ -326,10 +327,17 @@ struct AchievementSlotView: View {
     // EDIT (jul 29 26) - rewrote text and fixed formatting.
     private var sealed: some View {
         ZStack {
-            Circle()
-                .stroke(achievement.tier.color.opacity(0.55), lineWidth: 2)
-                .scaleEffect(pulse ? 1.22 : 1)
-                .opacity(pulse ? 0 : 0.9)
+            // CLAUDE  Date 12/27/2026: reduced animations keep the ring, held still.
+            if reduceMotion {
+                Circle()
+                    .stroke(achievement.tier.color.opacity(0.55), lineWidth: 2)
+                    .scaleEffect(1.12)
+            } else {
+                Circle()
+                    .stroke(achievement.tier.color.opacity(0.55), lineWidth: 2)
+                    .scaleEffect(pulse ? 1.22 : 1)
+                    .opacity(pulse ? 0 : 0.9)
+            }
 
             Circle().fill(achievement.tier.fillGradient)
             Circle().strokeBorder(Color.white.opacity(0.3), lineWidth: 1.5)
@@ -347,10 +355,17 @@ struct AchievementSlotView: View {
                 .overlay(Circle().stroke(.white, lineWidth: 1.5))
                 .offset(x: 2, y: -2)
         }
-        .onAppear {
-            withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) {
-                pulse = true
-            }
+        .onAppear { updatePulse(reduced: reduceMotion) }
+        .onChange(of: reduceMotion) { updatePulse(reduced: $0) }
+    }
+
+    // CLAUDE  Date 12/27/2026
+    // Starts the breathing ring, or rewinds it when animations are reduced so that turning
+    // them back on starts it again.
+    private func updatePulse(reduced: Bool) {
+        guard !reduced else { pulse = false; return }
+        withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) {
+            pulse = true
         }
     }
 
