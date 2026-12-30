@@ -107,10 +107,13 @@ struct WorkoutsListView: View {
                         }
                     }
                     .tourTargetGlobal(.newBlankWorkout, active: store.tourActive)
+                    // CLAUDE  Date 12/30/2026: the startup name's A lands here, its L opposite.
+                    .launchSlot(.leading)
                 }
                 ToolbarItem(placement: .primaryAction) {
                     presetButton
                         .tourTargetGlobal(.newFromPreset, active: store.tourActive)
+                        .launchSlot(.trailing)
                 }
             }
             // Claude  Date 07/25/2026 last changed: 07/28/2026 by: Claude

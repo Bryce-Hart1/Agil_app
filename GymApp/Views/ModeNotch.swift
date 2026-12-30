@@ -50,6 +50,9 @@ struct ModeNotch: View {
     @EnvironmentObject private var theme: ThemeManager
     @Environment(\.activeTabTag) private var activeTabTag
     @Environment(\.reduceMotion) private var reduceMotion
+    // CLAUDE  Date 12/30/2026
+    // The pill is hidden under the startup animation, so its messages wait for this to clear.
+    @Environment(\.launchIntroPlaying) private var launchIntroPlaying
     // Claude  Date 07/13/2026 last changed: 09/05/2026 by: Bryce Hart
     // Same persisted key RootTabView reads. Flipping it swaps the tab set while
     // RootTabView's shared selection keeps the user in the matching tab position.
@@ -141,6 +144,8 @@ struct ModeNotch: View {
         // and only the visible tab's notch reports — every root screen has one, and
         // their pills don't all sit at the same x.
         .tourTargetGlobal(.modeNotch, active: store.tourActive && tab == activeTabTag)
+        // CLAUDE  Date 12/30/2026: the G and I of the startup name land here.
+        .launchSlot(.pill)
         // Claude  Date 08/29/2026
         // Every live instance sees the flip; each plays the banner on its own pill.
         // Only the visible one is seen, and the hidden ones clearing themselves a
@@ -152,8 +157,9 @@ struct ModeNotch: View {
         // Claude  Date 08/29/2026
         // The once-per-launch "Tap to flip" hint, a beat after the pill settles.
         // Gated to the visible instance so the flag isn't burned by a hidden tab.
-        .task {
-            guard !Self.didShowFlipHint, tab == activeTabTag else { return }
+        // (12/30) Keyed to the startup animation, so the beat is counted from when it ends.
+        .task(id: launchIntroPlaying) {
+            guard !launchIntroPlaying, !Self.didShowFlipHint, tab == activeTabTag else { return }
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled, message == nil, !store.tourActive else { return }
             Self.didShowFlipHint = true
@@ -422,6 +428,7 @@ struct ModeNotch: View {
     // until explicitly dismissed.
     private var presentableCheckIn: DailyCheckIn.Award? {
         guard store.profile.hasOnboarded,
+              !launchIntroPlaying,
               !store.tourActive,
               store.pendingWorkoutSummary == nil,
               store.pendingCelebrations.isEmpty,

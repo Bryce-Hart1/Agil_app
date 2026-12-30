@@ -68,14 +68,15 @@ private struct MotionSuggestion: ViewModifier {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var theme: ThemeManager
     @Environment(\.reduceMotion) private var reduceMotion
+    @Environment(\.launchIntroPlaying) private var launchIntroPlaying
     @AppStorage(MotionPreference.storageKey) private var preference = MotionPreference.system
     @AppStorage("motionSuggestionSeen") private var seen = false
     @State private var isOffered = false
 
     // Checked live, so the card steps aside for a workout or the tour, and leaves for good if
-    // the setting is changed in Settings while it is up.
+    // the setting is changed in Settings while it is up. (12/30) Also waits out the startup intro.
     private var isVisible: Bool {
-        isOffered && preference == .system && !reduceMotion
+        isOffered && !launchIntroPlaying && preference == .system && !reduceMotion
             && store.profile.hasOnboarded && store.profile.nextFirstRunStep == .none
             && !store.tourActive && store.activeWorkout == nil
     }

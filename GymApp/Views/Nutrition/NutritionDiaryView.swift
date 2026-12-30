@@ -87,6 +87,8 @@ struct NutritionJournalView: View {
                         Image(systemName: "scope")
                     }
                     .accessibilityLabel("Focus and supplements")
+                    // CLAUDE  Date 12/30/2026: the startup name's A lands here, its L opposite.
+                    .launchSlot(.leading)
                 }
                 // CLAUDE  Date 09/20/2026
                 // The target button now opens Body & plan, which owns the daily targets since
@@ -97,6 +99,7 @@ struct NutritionJournalView: View {
                     } label: {
                         Image(systemName: "target")
                     }
+                    .launchSlot(.trailing)
                 }
             }
             .sheet(isPresented: $showingFocusGoals) {

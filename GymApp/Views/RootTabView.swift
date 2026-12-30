@@ -22,12 +22,16 @@ struct RootTabView: View {
     // CLAUDE  Date 09/19/2026 — weight and the calorie plan; its flows are presented here.
     @EnvironmentObject private var bodyStore: BodyStore
     @Environment(\.scenePhase) private var scenePhase
-    // Bryce Hart  Date 09/05/2026 last changed: 09/20/2026 by: CLAUDE
-    // One persisted tab position is shared by both worlds, so flipping Food ↔ Workouts
-    // keeps you in the same slot (Foods ↔ Build, Log ↔ Progress, and so on) across
-    // switches and relaunches. (09/22) The TabView selects by this position directly;
-    // our bar speaks screen tags and goes through `selectedTag`.
-    @AppStorage("selectedTabPosition") private var tabPosition = 1
+    // Bryce Hart  Date 09/05/2026 last changed: 12/30/2026 by: CLAUDE
+    // One tab position is shared by both worlds, so a flip keeps your slot (Foods ↔ Build). Our
+    // bar goes through `selectedTag`. (12/30) No longer saved: every launch starts in slot 1,
+    // so the app only ever opens on Journal or Workouts, whichever world was last used.
+    @State private var tabPosition = 1
+    // CLAUDE  Date 12/30/2026
+    // The startup animation plays once per launch. New users skip it, since onboarding covers
+    // the screen. Side effect: launch messages wait on this (see launchIntroPlaying).
+    @State private var launchIntroDone = false
+    private var launchIntroPlaying: Bool { !launchIntroDone && store.profile.hasOnboarded }
     @State private var selectedNutritionDate = Date()
     // CLAUDE  Date 12/17/2026
     // The "Set up your plan" offer shown once between onboarding and the tour (PlanOfferView).
@@ -40,11 +44,11 @@ struct RootTabView: View {
     @StateObject private var tourFrames = TourFrames()
     // Claude  Date 06/16/2026 last changed: 07/13/2026 by: Claude
     // Which world the bar shows — lifting vs nutrition. Persisted so the app reopens
-    // where you left off. Flipped by switchMode(to:), driven by the ModeNotch pill.
+    // in the world you left. Flipped by switchMode(to:), driven by the ModeNotch pill.
     @AppStorage("appMode") private var modeRaw = AppMode.lifting.rawValue
     private var mode: AppMode { AppMode(rawValue: modeRaw) ?? .lifting }
     // CLAUDE  Date 09/20/2026 last changed: 09/22/2026 by: CLAUDE
-    // The on-screen SCREEN's tag: the current world's item at the persisted position.
+    // The on-screen SCREEN's tag: the current world's item at the current position.
     // Our bar selects through it and activeTabTag reads it; a flip changes it (Workouts
     // → Journal) without touching the stored position.
     private var selectedTag: Binding<Int> {
@@ -118,6 +122,7 @@ struct RootTabView: View {
         // every root screen's ModeNotch is live at once; each one reads this to tell
         // whether it's the visible instance before reporting its frame to the tour.
         .environment(\.activeTabTag, selectedTag.wrappedValue)
+        .environment(\.launchIntroPlaying, launchIntroPlaying)
         .tint(theme.current.accent)
         // Claude  Date 07/21/2026 last changed: 09/18/2026 by: Claude
         // The app's typeface, carried by the theme (all built-ins are monospaced
@@ -293,6 +298,13 @@ struct RootTabView: View {
             .ignoresSafeArea()
         }
         .animation(.easeInOut(duration: 0.25), value: store.tourActive)
+        // CLAUDE  Date 12/30/2026
+        // The startup animation, above everything. The app loads normally underneath it.
+        .overlay {
+            if launchIntroPlaying {
+                LaunchIntro(theme: theme.current, onFinish: finishLaunchIntro)
+            }
+        }
         // Claude  Date 07/14/2026
         // Auto-start the tour exactly once, right after onboarding completes. The
         // delay lets the fullScreenCover's dismissal animation finish first (the
@@ -300,7 +312,8 @@ struct RootTabView: View {
         // covers a relaunch where the tour never ran (killed mid-tour, or an
         // existing pre-tour profile that migrated in hasSeenTour = false).
         .onChange(of: store.profile.hasOnboarded) { done in
-            guard done else { return }
+            // CLAUDE  Date 12/30/2026: deleting the account starts over on the first tab too.
+            guard done else { tabPosition = 1; return }
             // Claude  Date 08/23/2026
             // Day 1 of the check-in streak. recordDailyCheckIn refuses to run while
             // hasOnboarded is false (no coin pill over the name prompt), so a brand-new
@@ -314,6 +327,11 @@ struct RootTabView: View {
             runFirstRunStep(after: 0.8)
         }
         .onAppear {
+            // CLAUDE  Date 12/30/2026
+            // With the intro playing, finishLaunchIntro runs this step instead. Otherwise mark it
+            // done now, so finishing onboarding later doesn't set it off.
+            guard !launchIntroPlaying else { return }
+            launchIntroDone = true
             runFirstRunStep(after: 1.0)
         }
         // Claude  Date 06/18/2026
@@ -528,13 +546,24 @@ struct RootTabView: View {
     // A tapped check-in reminder: switch to the nutrition world and the Journal, then ask for
     // the sheet. Holding it until no full-screen cover is up matters — SwiftUI would drop a
     // sheet presented underneath the rest timer or the wizard, and the tap would do nothing.
+    // (12/30) Also skips the startup animation, which the sheet would otherwise slide over.
     private func openBodyCheckIn() {
+        launchIntroDone = true
         if mode != .nutrition {
             modeRaw = AppMode.nutrition.rawValue
         }
         tabPosition = AgilTabItem.journal.position
         guard !session.showFullScreenTimer, store.profile.hasOnboarded else { return }
         bodyStore.requestedFlow = .checkIn
+    }
+
+    // CLAUDE  Date 12/30/2026
+    // Removes the startup animation, then shows any first-run screen that was waiting for it.
+    // Guarded because a tapped check-in reminder can end the intro before its own timeline does.
+    private func finishLaunchIntro() {
+        guard !launchIntroDone else { return }
+        launchIntroDone = true
+        runFirstRunStep(after: 0.5)
     }
 
     // CLAUDE  Date 12/17/2026
@@ -592,7 +621,7 @@ struct RootTabView: View {
         if tourStep.mode != mode {
             modeRaw = tourStep.mode.rawValue
         }
-        // TourStep.tab is a bar POSITION (1...4), which is what the app persists.
+        // TourStep.tab is a bar POSITION (1...4), the same thing tabPosition holds.
         if let tab = tourStep.tab {
             tabPosition = tab
         }

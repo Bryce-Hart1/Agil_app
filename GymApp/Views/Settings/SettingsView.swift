@@ -266,7 +266,10 @@ struct SettingsView: View {
                         Label("Acknowledgements", systemImage: "doc.text")
                     }
                 }
-                LabeledContent("Version", value: "0.1.0")
+                // CLAUDE  Date 12/27/2026
+                // scripts/push_version.sh rewrites this number on every push, so don't edit it by
+                // hand. It finds the line by its exact shape; keep it a single literal.
+                LabeledContent("Version", value: "0.1.03")
             } header: {
                 Text("Help & About")
             } footer: {

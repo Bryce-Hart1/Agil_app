@@ -20,7 +20,7 @@ struct AgilTabItem: Identifiable, Hashable {
     /// TabView child is tagged by `position` instead.
     let tag: Int
     // CLAUDE  Date 09/20/2026
-    // The bar SLOT (1...4) this item occupies. Position is what the app persists and what
+    // The bar SLOT (1...4) this item occupies. Position is what RootTabView holds and what
     // a world flip preserves, so Journal (position 1) lands on Workouts (position 1).
     let position: Int
     let title: String
@@ -115,8 +115,8 @@ extension AgilTabItem {
                                           .journal, .foods, .log]
 
     // CLAUDE  Date 09/20/2026
-    // The two halves of the persisted-position ↔ mounted-tag mapping. Falling back to the
-    // world's first tab (rather than trapping) keeps a stale stored position harmless.
+    // The two halves of the position ↔ mounted-tag mapping. Falling back to the
+    // world's first tab (rather than trapping) keeps an unknown position harmless.
     static func tag(position: Int, mode: AppMode) -> Int {
         let world = items(for: mode)
         return (world.first { $0.position == position } ?? world[0]).tag
@@ -137,6 +137,7 @@ extension AgilTabItem {
 
 struct AgilTabBar: View {
     @EnvironmentObject private var theme: ThemeManager
+    @Environment(\.reduceMotion) private var reduceMotion
 
     let items: [AgilTabItem]
     @Binding var selection: Int
@@ -160,15 +161,50 @@ struct AgilTabBar: View {
     // rather than a smaller row, so nothing about a cell is compressed to make space.
     private static let lineClearance: CGFloat = 4
 
+    // CLAUDE  Date 12/30/2026
+    // The side-switch signal, all in one place to tweak: how far a tab rolls, the wait before the
+    // first one goes, and the gap between neighbours. The light's own numbers are in SideSwitchLight.
+    private static let rollDistance: CGFloat = 16
+    private static let rollStart: Double = 0.08
+    private static let rollStagger: Double = 0.22
+
+    private var isFoodSide: Bool { items.contains(.journal) }
+
+    // CLAUDE  Date 12/30/2026
+    // Food's tabs live below the bar and Workouts' above it, so switching to Food rolls the row up
+    // and switching back rolls it down. Reduce Motion gets a plain crossfade.
+    private var roll: AnyTransition {
+        reduceMotion ? .opacity
+                     : .offset(y: isFoodSide ? Self.rollDistance : -Self.rollDistance)
+                         .combined(with: .opacity)
+    }
+
+    // Tabs turn over in the direction the light travels: from the left going to Food, from the
+    // right going to Workouts.
+    private func rollAnimation(for item: AgilTabItem) -> Animation {
+        guard !reduceMotion else { return .easeInOut(duration: 0.25) }
+        let order = isFoodSide ? item.position - 1 : items.count - item.position
+        return .spring(response: 0.36, dampingFraction: 0.78)
+            .delay(Self.rollStart + Self.rollStagger * Double(order))
+    }
+
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(items) { item in
+            // CLAUDE  Date 12/30/2026
+            // Keyed by slot, not screen, so the button stays put on a side switch and only what's
+            // inside it rolls. Profile is the same screen on both sides, so it never moves.
+            ForEach(items, id: \.position) { item in
                 Button {
                     guard selection != item.tag else { return }
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     selection = item.tag
                 } label: {
-                    cell(for: item)
+                    ZStack {
+                        cell(for: item)
+                            .id(item.tag)
+                            .transition(roll)
+                    }
+                    .animation(rollAnimation(for: item), value: item.tag)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.title)
@@ -176,7 +212,9 @@ struct AgilTabBar: View {
                 // Claude  Date 07/21/2026
                 // Real spotlight frames for the tour (the native tab items are
                 // UIKit-hosted and couldn't carry a SwiftUI preference).
-                .modifier(TourTargetIfPresent(target: item.tour))
+                // (12/30) On a clear background, because Foods has no target: wrapping the button
+                // itself would rebuild it on a side switch and lose the roll.
+                .background { Color.clear.modifier(TourTargetIfPresent(target: item.tour)) }
             }
         }
         .frame(maxWidth: .infinity)
@@ -191,12 +229,17 @@ struct AgilTabBar: View {
             theme.current.surface
                 .ignoresSafeArea(edges: .bottom)
         }
-        // CLAUDE  Date 09/17/2026
-        // The top edge is the app's accent outline (Bryce, 9/17/26), replacing the neutral
-        // 0.5pt hairline — the same line the pill and the mini bar are ringed with. Static:
-        // nothing here animates. See AccentRimLine.
+        // CLAUDE  Date 09/17/2026 last changed: 12/30/2026 by: CLAUDE
+        // The top edge is the app's accent outline (Bryce, 9/17/26), the same line the pill and the
+        // mini bar are ringed with. The line itself is static; (12/30) a light crosses it when the
+        // app switches sides. See AccentRimLine and SideSwitchLight.
         .overlay(alignment: .top) {
             AccentRimLine(accent: theme.current.accent)
+        }
+        .overlay {
+            if !reduceMotion {
+                SideSwitchLight(accent: theme.current.accent, isFoodSide: isFoodSide)
+            }
         }
     }
 
@@ -234,6 +277,45 @@ struct AgilTabBar: View {
                                     : AnyShapeStyle(Color.secondary))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
+    }
+}
+
+// CLAUDE  Date 12/30/2026
+// The light that crosses the bar's top line on a side switch. It rests just past one end (left for
+// Workouts, right for Food) and slides to the other when the side changes, so it has no timers or
+// state, and a quick double switch simply turns it around.
+private struct SideSwitchLight: View {
+    let accent: Color
+    let isFoodSide: Bool
+
+    private static let duration: Double = 0.72
+    /// How much of the bar's width the light covers.
+    private static let reach: CGFloat = 0.35
+    private static let glowOpacity: Double = 0.55
+    private static let glowHeight: CGFloat = 22
+
+    var body: some View {
+        GeometryReader { geo in
+            let length = geo.size.width * Self.reach
+            let past = length * 0.7
+            ZStack {
+                Ellipse()
+                    .fill(accent.opacity(Self.glowOpacity))
+                    .frame(width: length, height: Self.glowHeight)
+                    .blur(radius: 9)
+                Capsule()
+                    .fill(LinearGradient(colors: [.white.opacity(0), .white, .white.opacity(0)],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .frame(width: length, height: 2)
+            }
+            .position(x: isFoodSide ? geo.size.width + past : -past,
+                      y: AccentRimStyle.lineWidth / 2)
+            .animation(.easeInOut(duration: Self.duration), value: isFoodSide)
+        }
+        // Cut off at the bar's ends so it can't show while resting, but free to glow above it.
+        .mask { Rectangle().padding(.vertical, -40) }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
